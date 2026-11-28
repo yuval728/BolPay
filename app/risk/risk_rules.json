@@ -1,0 +1,99 @@
+{
+  "thresholds": {
+    "warn": 30,
+    "block": 60
+  },
+  "signals": {
+    "new_payee": {
+      "weight": 25,
+      "type": "payee_check"
+    },
+    "large_amount": {
+      "weight": 25,
+      "type": "amount_check",
+      "min_absolute": 5000
+    },
+    "urgency": {
+      "weight": 30,
+      "type": "keywords",
+      "keywords": [
+        "abhi",
+        "turant",
+        "jaldi",
+        "account band",
+        "nahi toh",
+        "kyc",
+        "arrest",
+        "connection kat",
+        "now",
+        "immediately",
+        "blocked",
+        "urgent",
+        "आत्ताच",
+        "लगेच",
+        "खाते बंद",
+        "नाहीतर",
+        "तात्काळ"
+      ]
+    },
+    "otp_remote": {
+      "weight": 50,
+      "type": "keywords",
+      "keywords": [
+        "otp",
+        "ओटीपी",
+        "anydesk",
+        "teamviewer",
+        "screen share",
+        "link pe click",
+        "click karke",
+        "download karun",
+        "download karne",
+        "install karne"
+      ]
+    },
+    "refund_trick": {
+      "weight": 40,
+      "type": "keywords",
+      "keywords": [
+        "refund",
+        "paisa wapas",
+        "prize",
+        "inaam",
+        "lottery",
+        "processing fee",
+        "tax ke liye",
+        "1 rupaye",
+        "rs 1",
+        "रिफंड",
+        "बक्षीस"
+      ]
+    },
+    "third_party_pressure": {
+      "weight": 35,
+      "type": "keywords",
+      "keywords": [
+        "phone par kaha",
+        "phone pe bol",
+        "kisi ne phone",
+        "phone par bol raha",
+        "फोनवर सांगितले"
+      ]
+    },
+    "impersonation": {
+      "weight": 20,
+      "type": "keywords",
+      "keywords": [
+        "bank wale",
+        "bank se",
+        "police",
+        "पोलिस",
+        "पोलिसांनी",
+        "cbi",
+        "courier",
+        "customs",
+        "बँकेतून"
+      ]
+    }
+  }
+}

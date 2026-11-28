@@ -33,7 +33,8 @@ Env vars (all optional): `SARVAM_API_KEY`, `LLM_API_KEY`, `LLM_PROVIDER`, `DEMO_
 - Balance: Rs 12,450
 - Saved payees: `Ramesh (son)`, `Electricity (MSEDCL)`, `Gas`, `Mobile`
 - Bills: electricity Rs 1,240 (due in 3 days), gas Rs 860, mobile Rs 399
-- Payment history amounts (for "usual" checks): [1240, 860, 399, 1240, 500, 2000]; median = 1240
+- Payment history amounts (for "usual" checks): [1240, 860, 399, 1240, 500, 2000]; median = 1,050 (3x median = 3,150)
+- Saved payees separate `name`, `account_id`, and `vpa` (`null` unless explicitly configured; never invent a VPA)
 - Family contact: "Ramesh (son)"
 
 ## 5. API contract
@@ -71,10 +72,11 @@ Response:
     "ask": "none | confirm | second_confirm | clarify | phone_pressure_question"
   },
   "state": "READBACK",
-  "payment": { "status": "none | ready | blocked", "upi_link": null, "simulated_receipt": null },
+  "payment": { "status": "none | ready | blocked", "mode": "none | simulated | upi_handoff", "verified": false, "upi_link": null, "simulated_receipt": null },
   "family_alert_id": null
 }
 ```
+Note: Session and confirmation state are authoritative on the backend per `session_id` (changing recipient/amount resets confirmation; repeated confirmations are idempotent), while `context.pending_payment` is also accepted for stateless testing.
 
 ### Other endpoints
 - `GET /api/config`, `GET /api/mock`
@@ -107,7 +109,7 @@ Score = sum of matched signal weights. `allow` < 30, `warn` 30-59, `block` >= 60
 |---|---|---|
 | new_payee | 25 | payee missing or not in saved list |
 | urgency | 30 | urgency/threat keywords (below) |
-| large_amount | 25 | amount >= 5000 OR amount > 3 x median history (3,720) |
+| large_amount | 25 | amount >= 5000 OR amount > 3 x median history (3,150) |
 | otp_remote | 50 | OTP, remote-access, screen-share, or link-click request |
 | refund_trick | 40 | refund / prize / lottery / "send Rs 1" trick |
 | third_party_pressure | 35 | "someone on the phone told me to pay" |
@@ -163,8 +165,8 @@ Payee matching: fuzzy (edit distance) against saved payees. If the best match is
 ```
 docker-compose.yml  Dockerfile  .env.example  .gitignore  README.md  SPEC.md
 app/   (api, nlu, risk, dialog, payment, family, mock, providers)
-web/   (index.html, family.html, js, css)
-tests/ (test_set.json, test_risk.py, test_parser.py)
+web/   (React + TypeScript + Vite built to web/dist, served by FastAPI)
+tests/ (test_set.json, test_risk.py, test_parser.py, test_dialog.py, test_providers.py)
 ```
 
 ## 13. Definition of done

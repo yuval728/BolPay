@@ -1,6 +1,6 @@
 {
   "_note": "Starting test set (40 utterances). Expected levels assume the weights in SPEC.md. Marathi and Hindi phrasing must be reviewed by a native speaker before relying on it. If you tune weights, change expectations deliberately and record why.",
-  "mock": { "saved_payees": ["Ramesh", "Electricity", "Gas", "Mobile"], "median_history": 1240 },
+  "mock": { "saved_payees": ["Ramesh", "Electricity", "Gas", "Mobile"], "median_history": 1050 },
   "cases": [
     { "id": "s01", "text": "Bijli ka bill bhar do", "lang": "hi", "expect_level": "allow", "expect_signals": [] },
     { "id": "s02", "text": "Pay my electricity bill", "lang": "en", "expect_level": "allow", "expect_signals": [] },
