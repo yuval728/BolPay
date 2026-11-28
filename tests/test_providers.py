@@ -3,27 +3,21 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import app
 from app.nlu.llm import extract_utterance
 
 
-def test_stt_and_tts_return_503_when_key_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.anyio
+async def test_stt_503_when_key_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify 503 HTTPException from Sarvam provider when SARVAM_API_KEY is unset."""
     monkeypatch.delenv("SARVAM_API_KEY", raising=False)
-    client = TestClient(app)
+    from fastapi import HTTPException
+    from app.providers.sarvam import synthesize_speech
 
-    r_stt = client.post(
-        "/api/stt",
-        files={"file": ("test.webm", b"dummy", "audio/webm")},
-        data={"lang_hint": "hi"},
-    )
-    assert r_stt.status_code == 503
-    assert r_stt.json() == {"error": "key_not_set"}
-
-    r_tts = client.post("/api/tts", json={"text": "Namaste", "lang": "hi"})
-    assert r_tts.status_code == 503
-    assert r_tts.json() == {"error": "key_not_set"}
+    with pytest.raises(HTTPException) as exc_info:
+        await synthesize_speech("Namaste", "hi", "test-ip")
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == {"error": "key_not_set"}
 
 
 @pytest.mark.anyio

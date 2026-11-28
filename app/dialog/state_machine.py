@@ -274,6 +274,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             session.completed_payment = pay_info
             session.state = "HANDOFF"
             session.ask = "none"
+            session.pending_payment = pending  # keep for idempotent re-confirm
             return TurnResponse(
                 intent=intent,
                 entities=EntitiesModel(

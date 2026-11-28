@@ -133,8 +133,20 @@ def parse_utterance(text: str) -> dict[str, Any]:
 
     # Check confirm / deny first for short responses
     clean_words = " ".join(re.findall(r"[\w\u0900-\u097F]+", norm_low))
-    if clean_words in YES_WORDS or any(norm_low.startswith(w + " ") or norm_low == w for w in ("haan", "yes", "हो", "होय")):
-        if not any(v in norm_low for v in _PAY_VERBS) and extract_amount(text) is None:
+    if clean_words in YES_WORDS:
+        # Pure yes/no word with nothing else
+        return {
+            "intent": "confirm",
+            "entities": {"payee": None, "payee_known": False, "amount": None, "bill_type": None},
+            "language": lang,
+            "pin_otp_detected": pin_otp_detected,
+            "fuzzy_uncertain": False,
+        }
+
+    if any(norm_low.startswith(w + " ") or norm_low == w for w in ("haan", "yes", "हो", "होय")):
+        # Starts with a yes word (e.g. "haan kar do", "yes please") — treat as confirm
+        # unless the user explicitly specified an amount (which would be a payment request)
+        if extract_amount(text) is None:
             return {
                 "intent": "confirm",
                 "entities": {"payee": None, "payee_known": False, "amount": None, "bill_type": None},
