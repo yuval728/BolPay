@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -13,7 +14,7 @@ from app.config import get_public_config
 from app.dialog.models import TurnRequest, TurnResponse
 from app.dialog.state_machine import process_turn
 from app.family.alerts import alert_store
-from app.mock import get_mock_snapshot
+from app.mock import add_trusted_payee, get_mock_snapshot
 from app.nlu.llm import extract_utterance
 from app.payment.upi import create_simulated_receipt
 from app.providers.sarvam import synthesize_speech, transcribe_audio
@@ -37,6 +38,15 @@ class SimulatePaymentRequest(BaseModel):
 class TTSRequest(BaseModel):
     text: str
     lang: str = "hi"
+
+
+class ResolveAlertRequest(BaseModel):
+    decision: Literal["approve", "confirm_block"]
+
+
+class AddTrustedPayeeRequest(BaseModel):
+    name: str
+    aliases: list[str] | None = None
 
 
 @app.get("/api/config")
@@ -71,9 +81,27 @@ async def api_family_alerts() -> dict:
     return {"alerts": alert_store.list_alerts()}
 
 
+@app.post("/api/family/alerts/{alert_id}/resolve")
+async def api_family_resolve_alert(alert_id: str, req: ResolveAlertRequest) -> dict:
+    """Resolve a blocked alert as family-approved or confirmed scam, broadcasting via SSE."""
+    updated = alert_store.resolve_alert(alert_id, req.decision)
+    if not updated:
+        raise HTTPException(status_code=404, detail={"error": "alert_not_found"})
+    return {"alert": updated}
+
+
+@app.post("/api/family/payees")
+async def api_family_add_payee(req: AddTrustedPayeeRequest) -> dict:
+    """Add a family-trusted payee in-memory."""
+    if not req.name.strip():
+        raise HTTPException(status_code=400, detail={"error": "invalid_name"})
+    entry = add_trusted_payee(req.name, req.aliases)
+    return {"payee": entry}
+
+
 @app.get("/api/family/stream")
 async def api_family_stream() -> StreamingResponse:
-    """Server-Sent Events stream of live family alerts."""
+    """Server-Sent Events stream of live family alerts and resolutions."""
     return StreamingResponse(alert_store.stream(), media_type="text/event-stream")
 
 

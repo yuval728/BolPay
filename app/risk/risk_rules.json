@@ -24,6 +24,12 @@
         "nahi toh",
         "kyc",
         "arrest",
+        "digital arrest",
+        "डिजिटल अरेस्ट",
+        "sim band",
+        "video call",
+        "parcel",
+        "drugs",
         "connection kat",
         "now",
         "immediately",
@@ -49,7 +55,13 @@
         "click karke",
         "download karun",
         "download karne",
-        "install karne"
+        "install karne",
+        "qr scan",
+        "collect request",
+        "pin daalo",
+        "paise lene",
+        "पैसे मिळवण्यासाठी",
+        "upi pin"
       ]
     },
     "refund_trick": {
@@ -90,6 +102,11 @@
         "पोलिस",
         "पोलिसांनी",
         "cbi",
+        "cyber cell",
+        "trai",
+        "narcotics",
+        "ncb",
+        "rbi",
         "courier",
         "customs",
         "बँकेतून"

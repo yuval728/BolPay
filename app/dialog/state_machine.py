@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from app.dialog.models import (
@@ -147,10 +147,10 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
     intent = parsed["intent"]
     entities_dict = parsed["entities"]
 
-    # 2. Low confidence handling (< 0.6)
+    # 2. Low confidence handling (< 0.6) -> ask CLARIFY ("Did you say '...'?")
     if req.confidence < 0.6 and intent not in ("confirm", "deny"):
         session.state = "CLARIFY"
-        session.ask = "confirm"
+        session.ask = "clarify_confirm"
         session.pending_payment = {
             "payee": entities_dict.get("payee"),
             "payee_known": entities_dict.get("payee_known", False),
@@ -171,7 +171,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             entities=EntitiesModel(**entities_dict),
             language=parsed["language"],
             risk=RiskModel(),
-            reply=ReplyModel(text=reply_txt, lang=lang, ask="confirm"),
+            reply=ReplyModel(text=reply_txt, lang=lang, ask="clarify_confirm"),
             state="CLARIFY",
             payment=PaymentModel(),
         )
@@ -180,7 +180,125 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
     if intent in ("confirm", "deny") and session.pending_payment is not None:
         pending = session.pending_payment
 
-        # Phone-pressure follow-up on WARN
+        # 3a. Clarify confirmation -> transition into risk check + READBACK / WARN / BLOCK (never skip readback)
+        if session.ask == "clarify_confirm":
+            if intent == "confirm":
+                payee = pending.get("payee")
+                payee_known = pending.get("payee_known", False)
+                amount = pending.get("amount")
+                bill_type = pending.get("bill_type")
+                orig_text = pending.get("original_text", req.text)
+
+                risk = evaluate_risk(
+                    text=orig_text,
+                    payee=payee,
+                    payee_known=payee_known,
+                    amount=amount,
+                    lang=lang,
+                )
+                session.last_risk = risk
+
+                if risk["level"] == "block":
+                    alert = alert_store.create_alert(
+                        attempted_text=orig_text,
+                        payee=payee,
+                        amount=amount,
+                        risk_score=risk["score"],
+                        signals=risk["signals"],
+                        reason_text=risk["reason_text"],
+                        language=lang,
+                        session_id=req.session_id,
+                    )
+                    session.state = "BLOCK_SPEAK"
+                    session.ask = "none"
+                    session.pending_payment = None
+                    return TurnResponse(
+                        intent=intent,
+                        entities=EntitiesModel(
+                            payee=payee,
+                            payee_known=payee_known,
+                            amount=amount,
+                            bill_type=bill_type,
+                        ),
+                        language=parsed["language"],
+                        risk=RiskModel(**risk),
+                        reply=ReplyModel(text=_block_text(risk["reason_text"], lang), lang=lang, ask="none"),
+                        state="BLOCK_SPEAK",
+                        payment=PaymentModel(status="blocked", mode="none"),
+                        family_alert_id=alert["id"],
+                    )
+
+                if not payee or amount is None:
+                    session.state = "CLARIFY"
+                    session.ask = "clarify"
+                    session.pending_payment = None
+                    clarify_msg = (
+                        "कृपया कोणास आणि किती रुपये पाठवायचे ते स्पष्ट सांगा."
+                        if lang == "mr"
+                        else "Please tell me clearly who to pay and the amount."
+                        if lang == "en"
+                        else "Kripya batayein kisko aur kitne rupaye bhejne hain."
+                    )
+                    return TurnResponse(
+                        intent=intent,
+                        entities=EntitiesModel(
+                            payee=payee,
+                            payee_known=payee_known,
+                            amount=amount,
+                            bill_type=bill_type,
+                        ),
+                        language=parsed["language"],
+                        risk=RiskModel(**risk),
+                        reply=ReplyModel(text=clarify_msg, lang=lang, ask="clarify"),
+                        state="CLARIFY",
+                        payment=PaymentModel(),
+                    )
+
+                if risk["level"] == "warn":
+                    session.state = "WARN_SPEAK"
+                    session.ask = "phone_pressure_question"
+                    return TurnResponse(
+                        intent=intent,
+                        entities=EntitiesModel(
+                            payee=payee,
+                            payee_known=payee_known,
+                            amount=amount,
+                            bill_type=bill_type,
+                        ),
+                        language=parsed["language"],
+                        risk=RiskModel(**risk),
+                        reply=ReplyModel(
+                            text=_phone_pressure_question(risk["reason_text"], lang),
+                            lang=lang,
+                            ask="phone_pressure_question",
+                        ),
+                        state="WARN_SPEAK",
+                        payment=PaymentModel(),
+                    )
+
+                session.state = "READBACK"
+                session.ask = "confirm"
+                return TurnResponse(
+                    intent=intent,
+                    entities=EntitiesModel(
+                        payee=payee,
+                        payee_known=payee_known,
+                        amount=amount,
+                        bill_type=bill_type,
+                    ),
+                    language=parsed["language"],
+                    risk=RiskModel(**risk),
+                    reply=ReplyModel(
+                        text=_readback_text(payee, amount, lang, bill_type),
+                        lang=lang,
+                        ask="confirm",
+                    ),
+                    state="READBACK",
+                    payment=PaymentModel(),
+                )
+            # If user denied the low-confidence guess, fall through to CANCEL below
+
+        # 3b. Phone-pressure follow-up on WARN
         if session.ask == "phone_pressure_question":
             if intent == "confirm":
                 risk = evaluate_risk(
@@ -199,6 +317,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                     signals=risk["signals"],
                     reason_text=risk["reason_text"],
                     language=lang,
+                    session_id=req.session_id,
                 )
                 session.state = "BLOCK_SPEAK"
                 session.ask = "none"
@@ -219,7 +338,6 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                     family_alert_id=alert["id"],
                 )
             else:
-                # Elder answered No to phone pressure -> ask explicit second confirmation
                 session.state = "SECOND_CONFIRM"
                 session.ask = "second_confirm"
                 payee = pending.get("payee") or "Unknown"
@@ -243,10 +361,8 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                     payment=PaymentModel(),
                 )
 
-        # Standard confirmation or second confirmation
+        # 3c. Standard confirmation or second confirmation
         if intent == "confirm":
-            # Re-score risk when confirming after a phone-pressure denial.
-            # The user explicitly denied being pressured, so third_party_pressure=False.
             risk = evaluate_risk(
                 text=pending.get("original_text", req.text),
                 payee=pending.get("payee"),
@@ -257,7 +373,6 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             )
             session.last_risk = risk
 
-            # If re-scored risk is block, block the payment instead of handing off.
             if risk["level"] == "block":
                 alert = alert_store.create_alert(
                     attempted_text=pending.get("original_text", req.text),
@@ -267,6 +382,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                     signals=risk["signals"],
                     reason_text=risk["reason_text"],
                     language=lang,
+                    session_id=req.session_id,
                 )
                 session.state = "BLOCK_SPEAK"
                 session.ask = "none"
@@ -287,7 +403,6 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                     family_alert_id=alert["id"],
                 )
 
-            # Idempotent: if already completed for this pending payment, return existing
             if session.completed_payment is not None:
                 pay_info = session.completed_payment
                 return TurnResponse(
@@ -316,7 +431,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             session.completed_payment = pay_info
             session.state = "HANDOFF"
             session.ask = "none"
-            session.pending_payment = pending  # keep for idempotent re-confirm
+            session.pending_payment = pending
             return TurnResponse(
                 intent=intent,
                 entities=EntitiesModel(
@@ -403,7 +518,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             payment=PaymentModel(),
         )
 
-    # 6. Payment request (pay_bill / pay_person) -> reset prior confirmation
+    # 6. Payment request (pay_bill / pay_person)
     if intent in ("pay_bill", "pay_person"):
         session.completed_payment = None
         payee = entities_dict.get("payee")
@@ -415,7 +530,6 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             amount = BILLS[bill_type]["amount"]
             entities_dict["amount"] = amount
 
-        # Evaluate risk first so scams without full details (e.g. OTP/refund) are still caught
         risk = evaluate_risk(
             text=req.text,
             payee=payee,
@@ -434,6 +548,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                 signals=risk["signals"],
                 reason_text=risk["reason_text"],
                 language=lang,
+                session_id=req.session_id,
             )
             session.state = "BLOCK_SPEAK"
             session.ask = "none"

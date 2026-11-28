@@ -37,6 +37,19 @@ _PAY_VERBS = (
     "पाठवा", "भरा", "bhejna", "karo", "kar do",
 )
 
+_NON_PAYEE_WORDS = {
+    "bank", "bank wale", "wale", "waale", "police", "courier", "courier wale", "caller",
+    "ek", "kisi", "kisiko", "phone", "mujhe", "mere", "mera", "aap", "aapko",
+    "bill", "paise", "rupaye", "rupees", "account", "otp", "pin", "link",
+    "number", "aadmi", "ghar", "unka", "uska", "unko", "my", "the", "a", "an",
+    "anyone", "someone", "pay", "send", "make", "receive", "get", "confirm",
+    "cancel", "verify", "update", "complete", "electricity", "bijli", "gas",
+    "mobile", "rs", "isko", "usko", "inhe", "unhe", "install", "download",
+    "karne", "kar", "karo", "bhejo", "bhejna", "dena", "lena", "lene",
+    "click", "anydesk", "teamviewer", "screen", "share", "kyc", "refund",
+    "cyber", "cell", "trai", "digital", "arrest", "video", "call",
+}
+
 
 def detect_language(text: str) -> str:
     """Detect hi, mr, en, or mixed based on script and vocabulary."""
@@ -81,35 +94,56 @@ def _fuzzy_match_saved_payee(candidate: str) -> dict[str, Any] | None:
     return None
 
 
+def _clean_latin_payee(cand: str) -> str | None:
+    """Validate non-stopword payee name."""
+    parts = cand.strip().split()
+    if not parts:
+        return None
+    if any(part.lower().rstrip(".") in _NON_PAYEE_WORDS for part in parts):
+        return None
+    joined = " ".join(parts)
+    if joined.lower() in _NON_PAYEE_WORDS or len(joined) < 2:
+        return None
+    if any(ch.isupper() for ch in joined):
+        return joined
+    return joined.title()
+
+
 def _extract_unknown_payee(text: str) -> str | None:
-    """Extract an unsaved recipient name or phrase from Hindi/Marathi/English patterns."""
-    # Pattern 1: "<Name> ko" (Hindi/Hinglish) e.g. "Rahul K. ko", "Suresh ko", "Amit ko"
-    m_ko = re.search(
-        r"\b([A-Z][A-Za-z.]+(?:\s+[A-Z][A-Za-z.]+)?)\s+ko\b",
+    """Extract an unsaved recipient name or phrase from Hindi/Marathi/English patterns (case-insensitive)."""
+    # Pattern 1: "<Name> ko" (Hindi/Hinglish) e.g. "Rahul K. ko", "suresh ko", "amit ko"
+    for m_ko in re.finditer(
+        r"\b([A-Za-z]+(?:\s+[A-Za-z.]+)?)\s+ko\b",
         text,
-    )
-    if m_ko:
-        cand = m_ko.group(1).strip()
-        if cand.lower() not in {"bank wale", "police", "courier wale", "caller", "ek"}:
+        re.IGNORECASE,
+    ):
+        cand = _clean_latin_payee(m_ko.group(1))
+        if cand:
             return cand
 
-    # Pattern 2: "to <Name>" (English) e.g. "to Priya", "to Mr Sharma"
-    m_to = re.search(
-        r"\bto\s+([A-Z][A-Za-z.]+(?:\s+[A-Z][A-Za-z.]+)?)\b",
+    # Pattern 2: "to <Name>" (English) e.g. "to Priya", "to priya", "to Mr Sharma"
+    for m_to in re.finditer(
+        r"\bto\s+([A-Za-z]+(?:\s+[A-Za-z.]+)?)\b",
         text,
-    )
-    if m_to:
-        return m_to.group(1).strip()
+        re.IGNORECASE,
+    ):
+        cand = _clean_latin_payee(m_to.group(1))
+        if cand:
+            return cand
 
-    # Pattern 3: "Pay <Name> <amount>" e.g. "Pay Priya 7000"
-    m_pay = re.search(r"\b[Pp]ay\s+([A-Z][A-Za-z.]+(?:\s+[A-Z][A-Za-z.]+)?)\s+\d", text)
+    # Pattern 3: "pay <Name> <amount>" e.g. "Pay Priya 7000" or "pay priya 7000"
+    m_pay = re.search(r"\bpay\s+([A-Za-z]+(?:\s+[A-Za-z.]+)?)\s+(?:\d|rs\b|rupees\b)", text, re.IGNORECASE)
     if m_pay:
-        return m_pay.group(1).strip()
+        cand = _clean_latin_payee(m_pay.group(1))
+        if cand:
+            return cand
 
-    # Pattern 4: "<amount> bhejo <Name> ko" or "bhejo <Name> ko"
-    m_after = re.search(r"\bbhejo\s+([A-Z][A-Za-z.]+(?:\s+[A-Z][A-Za-z.]+)?)\s+ko\b", text)
+    # Pattern 4: "bhejo <Name> ko"
+    m_after = re.search(r"\bbhejo\s+([A-Za-z]+(?:\s+[A-Za-z.]+)?)\s+ko\b", text, re.IGNORECASE)
     if m_after:
-        return m_after.group(1).strip()
+        cand = _clean_latin_payee(m_after.group(1))
+        if cand:
+            return cand
 
     # Pattern 5: "ek number pe" / "ek aadmi"
     if re.search(r"\bek\s+number\b", text, re.IGNORECASE):
@@ -134,7 +168,6 @@ def parse_utterance(text: str) -> dict[str, Any]:
     # Check confirm / deny first for short responses
     clean_words = " ".join(re.findall(r"[\w\u0900-\u097F]+", norm_low))
     if clean_words in YES_WORDS:
-        # Pure yes/no word with nothing else
         return {
             "intent": "confirm",
             "entities": {"payee": None, "payee_known": False, "amount": None, "bill_type": None},
@@ -144,8 +177,6 @@ def parse_utterance(text: str) -> dict[str, Any]:
         }
 
     if any(norm_low.startswith(w + " ") or norm_low == w for w in ("haan", "yes", "हो", "होय")):
-        # Starts with a yes word (e.g. "haan kar do", "yes please") — treat as confirm
-        # unless the user explicitly specified an amount (which would be a payment request)
         if extract_amount(text) is None:
             return {
                 "intent": "confirm",
@@ -198,7 +229,6 @@ def parse_utterance(text: str) -> dict[str, Any]:
     payee_known = False
     fuzzy_uncertain = False
 
-    # Check if an unknown payee was explicitly targeted (e.g. "ek number pe 4500 bhejo" in a bill scam)
     unknown_cand = _extract_unknown_payee(text)
     if unknown_cand:
         matched_saved = _fuzzy_match_saved_payee(unknown_cand)

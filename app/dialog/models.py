@@ -41,7 +41,14 @@ class RiskModel(BaseModel):
 class ReplyModel(BaseModel):
     text: str
     lang: str = "hi"
-    ask: Literal["none", "confirm", "second_confirm", "clarify", "phone_pressure_question"] = "none"
+    ask: Literal[
+        "none",
+        "confirm",
+        "second_confirm",
+        "clarify",
+        "clarify_confirm",
+        "phone_pressure_question",
+    ] = "none"
 
 
 class PaymentModel(BaseModel):

@@ -26,6 +26,13 @@ def test_fuzzy_payee_match() -> None:
     assert res["entities"]["payee_known"] is True
 
 
+def test_lowercase_unknown_payee_extraction() -> None:
+    res = parse_utterance("suresh ko 8000 bhejo")
+    assert res["entities"]["payee"] == "Suresh"
+    assert res["entities"]["payee_known"] is False
+    assert res["entities"]["amount"] == 8000
+
+
 def test_pin_otp_digits_detected() -> None:
     res = parse_utterance("Mera OTP 482910 hai")
     assert res["pin_otp_detected"] is True

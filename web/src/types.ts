@@ -45,7 +45,13 @@ export interface TurnResponse {
   reply: {
     text: string;
     lang: string;
-    ask: "none" | "confirm" | "second_confirm" | "clarify" | "phone_pressure_question";
+    ask:
+      | "none"
+      | "confirm"
+      | "second_confirm"
+      | "clarify"
+      | "clarify_confirm"
+      | "phone_pressure_question";
   };
   state: string;
   payment: {
@@ -60,6 +66,7 @@ export interface TurnResponse {
 
 export interface FamilyAlert {
   id: string;
+  session_id?: string;
   attempted_text: string;
   payee: string;
   amount: number | null;
@@ -67,5 +74,16 @@ export interface FamilyAlert {
   signals: RiskSignal[];
   reason_text: string;
   language: string;
+  status?: "blocked" | "approved_by_family" | "confirmed_scam";
+  resolved_at?: string | null;
+  payment?: TurnResponse["payment"] | null;
   timestamp: string;
+}
+
+export interface SavedPayee {
+  id: string;
+  name: string;
+  display_name: string;
+  aliases: string[];
+  account_id: string;
 }

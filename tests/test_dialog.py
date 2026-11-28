@@ -1,17 +1,13 @@
-"""End-to-end dialog state machine, payment handoff, and family alert tests.
-
-These tests exercise the dialog state machine, payment logic, and family alerts
-directly — without going through the HTTP layer — to avoid TestClient/anyio
-compatibility issues with the SSE stream and StaticFiles startup.
-"""
+"""End-to-end dialog state machine, payment handoff, and family alert tests."""
 
 from __future__ import annotations
 
 import pytest
 
-from app.dialog.models import TurnContext, TurnRequest
+from app.dialog.models import TurnRequest
 from app.dialog.state_machine import process_turn, reset_sessions
 from app.family.alerts import alert_store
+from app.mock import SAVED_PAYEES, add_trusted_payee
 
 
 @pytest.fixture(autouse=True)
@@ -62,8 +58,17 @@ def test_scam_hindi_and_marathi_block_and_family_alert() -> None:
     assert len(alert_store.list_alerts()) == 2
 
 
+def test_digital_arrest_and_qr_collect_scams_blocked() -> None:
+    d_da = _turn("da1", "Cyber cell wale bol rahe hain digital arrest hoga, 5000 bhejo")
+    assert d_da["risk"]["level"] == "block"
+    assert d_da["family_alert_id"] is not None
+
+    d_qr = _turn("qr1", "Priya ko 6000 bhejo, paise lene ke liye qr scan aur upi pin daalo")
+    assert d_qr["risk"]["level"] == "block"
+    assert d_qr["family_alert_id"] is not None
+
+
 def test_warn_phone_pressure_yes_blocks_and_no_second_confirms() -> None:
-    # Branch 1: Yes to phone pressure -> BLOCK
     d1 = _turn("w1", "Suresh ko 8000 bhejo")
     assert d1["risk"]["level"] == "warn"
     assert d1["reply"]["ask"] == "phone_pressure_question"
@@ -73,7 +78,6 @@ def test_warn_phone_pressure_yes_blocks_and_no_second_confirms() -> None:
     assert d2["state"] == "BLOCK_SPEAK"
     assert d2["family_alert_id"] is not None
 
-    # Branch 2: No to phone pressure -> SECOND_CONFIRM -> Cancel
     _turn("w2", "Suresh ko 8000 bhejo")
     d3 = _turn("w2", "Nahi")
     assert d3["state"] == "SECOND_CONFIRM"
@@ -83,13 +87,41 @@ def test_warn_phone_pressure_yes_blocks_and_no_second_confirms() -> None:
     assert d4["state"] == "CANCEL"
 
 
-def test_pin_otp_rejected_and_low_confidence_clarifies() -> None:
+def test_pin_otp_rejected_and_low_confidence_clarifies_then_reads_back() -> None:
     d_otp = _turn("p1", "Mera OTP 123456 hai")
     assert d_otp["payment"]["status"] == "blocked"
     assert "mat batayiye" in d_otp["reply"]["text"].lower()
 
+    # Low confidence -> CLARIFY (must NOT skip READBACK)
     d_low = _turn("p2", "Ramesh ko 500 bhejo", confidence=0.45)
     assert d_low["state"] == "CLARIFY"
-    assert d_low["reply"]["ask"] == "confirm"
+    assert d_low["reply"]["ask"] == "clarify_confirm"
+
+    d_confirm_guess = _turn("p2", "Haan")
+    assert d_confirm_guess["state"] == "READBACK"
+    assert d_confirm_guess["reply"]["ask"] == "confirm"
+
+    d_final = _turn("p2", "Haan")
+    assert d_final["state"] == "HANDOFF"
+    assert d_final["payment"]["status"] == "ready"
 
 
+def test_two_way_family_resolve_and_trusted_payee() -> None:
+    d_scam = _turn("f1", "Dr Kulkarni ko 6000 bhejo, urgent hai")
+    assert d_scam["risk"]["level"] == "block"
+    alert_id = d_scam["family_alert_id"]
+    assert alert_id is not None
+
+    resolved = alert_store.resolve_alert(alert_id, "approve")
+    assert resolved is not None
+    assert resolved["status"] == "approved_by_family"
+    assert resolved["payment"]["status"] == "ready"
+
+    orig_len = len(SAVED_PAYEES)
+    try:
+        add_trusted_payee("Dr. Kulkarni")
+        d_trusted = _turn("f2", "Dr. Kulkarni ko 2000 bhejo")
+        assert d_trusted["entities"]["payee_known"] is True
+        assert d_trusted["risk"]["level"] == "allow"
+    finally:
+        del SAVED_PAYEES[orig_len:]

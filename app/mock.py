@@ -1,7 +1,8 @@
-"""Hardcoded mock data for Bolo Pay hackathon demo."""
+"""Hardcoded mock data and in-memory trusted payee helpers for Bolo Pay."""
 
 from __future__ import annotations
 
+import re
 from statistics import median
 from typing import Any
 
@@ -75,6 +76,37 @@ MEDIAN_HISTORY_AMOUNT: int = int(median(PAYMENT_HISTORY_AMOUNTS))  # 1050
 THREE_X_MEDIAN_AMOUNT: int = MEDIAN_HISTORY_AMOUNT * 3  # 3150
 
 FAMILY_CONTACT: str = "Ramesh (son)"
+FAMILY_PHONE: str = "+919820012345"
+
+
+def add_trusted_payee(name: str, aliases: list[str] | None = None) -> dict[str, Any]:
+    """Add a family-approved trusted payee in-memory."""
+    clean = " ".join(name.strip().split())
+    slug = re.sub(r"[^a-z0-9]+", "_", clean.lower()).strip("_") or "trusted"
+    for existing in SAVED_PAYEES:
+        if existing["display_name"].lower() == clean.lower():
+            return existing
+
+    alias_list = [clean.lower()]
+    first_tok = clean.lower().split()[0]
+    if first_tok and first_tok not in alias_list:
+        alias_list.append(first_tok)
+    for a in aliases or []:
+        a_clean = a.strip().lower()
+        if a_clean and a_clean not in alias_list:
+            alias_list.append(a_clean)
+
+    entry = {
+        "id": f"trusted-{slug}",
+        "name": f"{clean} (Family Trusted)",
+        "display_name": clean,
+        "aliases": alias_list,
+        "account_id": f"FAM-{slug.upper()[:10]}",
+        "vpa": None,
+        "bill_type": None,
+    }
+    SAVED_PAYEES.append(entry)
+    return entry
 
 
 def get_mock_snapshot() -> dict[str, Any]:
@@ -87,4 +119,5 @@ def get_mock_snapshot() -> dict[str, Any]:
         "median_history": MEDIAN_HISTORY_AMOUNT,
         "three_x_median": THREE_X_MEDIAN_AMOUNT,
         "family_contact": FAMILY_CONTACT,
+        "family_phone": FAMILY_PHONE,
     }

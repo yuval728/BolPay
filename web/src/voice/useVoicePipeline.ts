@@ -40,6 +40,7 @@ const TTS_LOCAL_CACHE = new Map<string, string>();
 
 export function useVoicePipeline({ config, onTranscript }: UseVoiceOptions) {
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<string>("");
   const [silenceRetries, setSilenceRetries] = useState(0);
   const [showBigFallbackButtons, setShowBigFallbackButtons] = useState(false);
@@ -57,10 +58,14 @@ export function useVoicePipeline({ config, onTranscript }: UseVoiceOptions) {
       audioRef.current.pause();
       audioRef.current = null;
     }
+    setSpeaking(false);
   }, []);
 
-  const speakBrowser = useCallback((text: string, lang: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const speakBrowser = useCallback((text: string, lang: string, onEnd?: () => void) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      onEnd?.();
+      return;
+    }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     const targetCode = lang === "mr" ? "mr-IN" : lang === "en" ? "en-IN" : "hi-IN";
@@ -69,22 +74,52 @@ export function useVoicePipeline({ config, onTranscript }: UseVoiceOptions) {
     const match = voices.find((v) => v.lang.toLowerCase().startsWith(targetCode.slice(0, 2).toLowerCase()));
     if (match) utter.voice = match;
     utter.rate = 0.95;
+    setSpeaking(true);
+    utter.onend = () => {
+      setSpeaking(false);
+      onEnd?.();
+    };
+    utter.onerror = () => {
+      setSpeaking(false);
+      onEnd?.();
+    };
     window.speechSynthesis.speak(utter);
   }, []);
 
   const speak = useCallback(
-    async (text: string, lang: string) => {
-      if (!text) return;
+    async (text: string, lang: string, onEnd?: () => void) => {
+      if (!text) {
+        onEnd?.();
+        return;
+      }
       stopSpeechOutput();
+
+      const playBase64 = async (b64: string) => {
+        const audio = new Audio(`data:audio/wav;base64,${b64}`);
+        audioRef.current = audio;
+        setSpeaking(true);
+        audio.onended = () => {
+          setSpeaking(false);
+          onEnd?.();
+        };
+        audio.onerror = () => {
+          setSpeaking(false);
+          speakBrowser(text, lang, onEnd);
+        };
+        try {
+          await audio.play();
+        } catch {
+          setSpeaking(false);
+          speakBrowser(text, lang, onEnd);
+        }
+      };
 
       const useSarvam = Boolean(config?.keys.sarvam) && !basicVoiceFallback;
       if (useSarvam) {
         const cacheKey = `${lang}:${text}`;
         const cached = TTS_LOCAL_CACHE.get(cacheKey);
         if (cached) {
-          const audio = new Audio(`data:audio/wav;base64,${cached}`);
-          audioRef.current = audio;
-          await audio.play().catch(() => speakBrowser(text, lang));
+          await playBase64(cached);
           return;
         }
         try {
@@ -97,9 +132,7 @@ export function useVoicePipeline({ config, onTranscript }: UseVoiceOptions) {
             const data = await res.json();
             if (data.audio_base64) {
               TTS_LOCAL_CACHE.set(cacheKey, data.audio_base64);
-              const audio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
-              audioRef.current = audio;
-              await audio.play().catch(() => speakBrowser(text, lang));
+              await playBase64(data.audio_base64);
               return;
             }
           } else {
@@ -109,7 +142,7 @@ export function useVoicePipeline({ config, onTranscript }: UseVoiceOptions) {
           setBasicVoiceFallback(true);
         }
       }
-      speakBrowser(text, lang);
+      speakBrowser(text, lang, onEnd);
     },
     [basicVoiceFallback, config?.keys.sarvam, speakBrowser, stopSpeechOutput]
   );
@@ -221,6 +254,7 @@ export function useVoicePipeline({ config, onTranscript }: UseVoiceOptions) {
 
   return {
     listening,
+    speaking,
     voiceStatus,
     showBigFallbackButtons,
     basicVoiceFallback,
