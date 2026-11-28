@@ -1,6 +1,6 @@
 # Bolo Pay — Handoff Document
 
-**Last Updated:** Phase 1 (Spec Alignment, Project Skeleton & Test Dataset)  
+**Last Updated:** Phase 4 (Keyed Sarvam STT/TTS, LLM Extraction & Rate Limiting)  
 **Branch:** `docs/bolo-pay-plan`
 
 ---
@@ -9,28 +9,21 @@
 
 | Phase | Scope | Status |
 |---|---|---|
-| Phase 1 | Spec alignment, `tests/test_set.json`, `requirements.txt`, `app/config.py`, `app/mock.py`, `app/main.py` skeleton | **Done** |
-| Phase 2 | Deterministic risk engine (`app/risk/`) & rule-based NLU (`app/nlu/`) + `tests/test_risk.py`, `tests/test_parser.py` | **Next** |
-| Phase 3 | Dialog state machine (`app/dialog/`), UPI/simulated payment (`app/payment/`), SSE family alerts (`app/family/`) | Pending |
-| Phase 4 | Keyed Sarvam STT/TTS, Gemini/OpenAI LLM extraction, rate limiting (`app/providers/`) | Pending |
-| Phase 5 | React + TypeScript + Vite frontend (`web/`) served via `web/dist` | Pending |
+| Phase 1 | Spec alignment, `tests/test_set.json`, `pyproject.toml`, `app/config.py`, `app/mock.py` | **Done** |
+| Phase 2 | Deterministic risk engine (`app/risk/`) & rule-based NLU (`app/nlu/`) + `tests/test_risk.py`, `tests/test_parser.py` | **Done** |
+| Phase 3 | Dialog state machine (`app/dialog/`), UPI/simulated payment (`app/payment/`), SSE family alerts (`app/family/`) + `tests/test_dialog.py` | **Done** |
+| Phase 4 | Keyed Sarvam STT/TTS, Gemini/OpenAI LLM extraction, rate limiting (`app/providers/`) + `tests/test_providers.py` | **Done** |
+| Phase 5 | React + TypeScript + Vite frontend (`web/`) served via `web/dist` | **Next** |
 | Phase 6 | Docker (`Dockerfile`, `docker-compose.yml`), `README.md`, hackathon deliverables (`docs/`) | Pending |
 
 ---
 
-## Completed in Phase 1
+## Completed Through Phase 4
 
-- **Spec Reconciliation ([SPEC.md](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/SPEC.md)):**
-  - Corrected payment history median to `1050` (3× median = `3150`).
-  - Documented separate `name`, `account_id`, and `vpa` (`null` unless configured).
-  - Documented backend-authoritative session state, `payment.mode` (`none | simulated | upi_handoff`), and `verified: false`.
-  - Updated layout to React + TypeScript + Vite (`web/dist`) and `tests/test_set.json`.
-- **Test Dataset ([tests/test_set.json](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/tests/test_set.json)):** Moved from root and updated `mock.median_history` to `1050`.
-- **Backend Skeleton:**
-  - [pyproject.toml](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/pyproject.toml) (`uv sync`)
-  - [app/config.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/config.py) — env var loader + boolean-only `get_public_config()`.
-  - [app/mock.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/mock.py) — hardcoded demo balance (`12450`), saved payees, bills, payment history, and family contact.
-  - [app/main.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/main.py) — FastAPI app with `GET /api/config` and `GET /api/mock`.
+- **Keyed Providers (`app/providers/`, `app/nlu/llm.py`):**
+  - [app/providers/sarvam.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/providers/sarvam.py): Proxies `POST /api/stt` and `POST /api/tts` with an in-memory TTS phrase cache; returns `503 {"error": "key_not_set"}` when `SARVAM_API_KEY` is unset.
+  - [app/providers/llm_client.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/providers/llm_client.py) & [app/nlu/llm.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/nlu/llm.py): Supports Gemini and OpenAI-compatible extraction with strict Pydantic schema validation and silent fallback to the deterministic rule parser.
+  - [app/providers/rate_limit.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/providers/rate_limit.py): Per-IP sliding window + `DAILY_REQUEST_CAP` protection.
 
 ---
 
@@ -38,18 +31,14 @@
 
 ```bash
 uv sync
-uv run uvicorn app.main:app --reload --port 8080
+uv run pytest -v -s
 ```
-
-Verify endpoints:
-- `GET http://localhost:8080/api/config`
-- `GET http://localhost:8080/api/mock`
 
 ---
 
-## Next Steps (Phase 2)
+## Next Steps (Phase 5)
 
-1. Implement `app/risk/risk_rules.json` and `app/risk/engine.py` (text normalization, deterministic signal matching, plain-language reasons in `hi`, `mr`, `en`).
-2. Implement `app/nlu/numbers.py` and `app/nlu/parser.py` (digit/word number parsing across `hi`/`mr`/`en`, fuzzy payee matching, PIN/OTP digit detection).
-3. Write `tests/test_risk.py` (evaluating all 40 cases in `tests/test_set.json`) and `tests/test_parser.py`.
-4. Verify `pytest tests/test_risk.py tests/test_parser.py -v -s` passes 100%, then update this handoff document.
+1. Scaffold React + TypeScript + Vite in `web/` (zero external CDNs).
+2. Implement `web/src/voice/useVoicePipeline.ts` (Sarvam proxy -> Web Speech API / `speechSynthesis` fallback, 8s silence, `< 0.6` confidence, TTS cache, mic interrupt, latency tracking).
+3. Build `ElderPage.tsx` (`/`), `FamilyPage.tsx` (`/family`), demo phrase panel, collapsible debug drawer, simulated receipt / UPI handoff card.
+4. Serve `web/dist/` from `app/main.py` and verify `npm run build` + UI routes.
