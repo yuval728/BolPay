@@ -115,6 +115,12 @@ export function ElderPage() {
 
   return (
     <main className="app-shell">
+      {loading && (
+        <div className="loading-overlay">
+          <div className="loading-spinner"></div>
+          <div className="loading-text">Bolo Pay is thinking...</div>
+        </div>
+      )}
       <header className="topbar">
         <a href="/" className="brand">
           Bolo Pay
@@ -127,6 +133,14 @@ export function ElderPage() {
         </a>
       </header>
 
+      {turn && turn.risk.level && turn.risk.level !== "allow" && (
+        <div
+          className={`risk-banner ${turn.risk.level}`}
+          style={{ marginBottom: "16px" }}
+        >
+          <span>{turn.risk.level.toUpperCase()} — {turn.risk.reason_text}</span>
+        </div>
+      )}
       <div className="controls-row">
         <label htmlFor="lang-select" style={{ fontSize: "18px", fontWeight: 700 }}>
           Language:
