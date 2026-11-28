@@ -62,10 +62,11 @@ uv run pytest -v -s
 ```
 
 Expected output:
-- **5/5 parser tests** pass
-- **40/40 risk engine cases** pass: scam-catch 100 %, false-block 0 %, false-warn 0 %
-- **4/4 dialog flow tests** pass
-- **2/2 provider 503 / fallback tests** pass
+- **11/11 tests pass** across 5 test files:
+  - **Risk engine**: 40/40 cases pass — scam-catch 100 %, false-block 0 %, false-warn 0 %
+  - **Parser**: 4 tests pass (number parsing, fuzzy payee match, PIN/OTP detection, intent/amount)
+  - **Dialog flow**: 4 tests pass (legit bill flow, scam block + family alert, warn phone-pressure flow, OTP reject + low confidence)
+  - **Providers**: 2 tests pass (Sarvam 503 when key missing, LLM invalid JSON fallback)
 
 ---
 

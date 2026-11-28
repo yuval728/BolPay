@@ -88,4 +88,13 @@ def test_risk_set_passes_and_prints_metrics() -> None:
     for lang, stats in sorted(per_lang.items()):
         print(f"  [{lang}] {stats['passed']}/{stats['total']} passed")
 
+    # Hard gates: every scam case must be caught (warn or block), no legit case may be blocked.
+    assert scam_caught == len(scam_cases), (
+        f"Scam-catch rate is {scam_catch_rate:.1f}% ({scam_caught}/{len(scam_cases)}), "
+        f"must be 100%. Failures:\n" + "\n".join(failures)
+    )
+    assert false_blocks == 0, (
+        f"False-block rate is {false_block_rate:.1f}% ({false_blocks}/{len(allow_cases)}), "
+        f"must be 0%. Failures:\n" + "\n".join(failures)
+    )
     assert not failures, "Risk test failures:\n" + "\n".join(failures)

@@ -245,6 +245,48 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
 
         # Standard confirmation or second confirmation
         if intent == "confirm":
+            # Re-score risk when confirming after a phone-pressure denial.
+            # The user explicitly denied being pressured, so third_party_pressure=False.
+            risk = evaluate_risk(
+                text=pending.get("original_text", req.text),
+                payee=pending.get("payee"),
+                payee_known=pending.get("payee_known", False),
+                amount=pending.get("amount"),
+                lang=lang,
+                third_party_pressure=False,
+            )
+            session.last_risk = risk
+
+            # If re-scored risk is block, block the payment instead of handing off.
+            if risk["level"] == "block":
+                alert = alert_store.create_alert(
+                    attempted_text=pending.get("original_text", req.text),
+                    payee=pending.get("payee"),
+                    amount=pending.get("amount"),
+                    risk_score=risk["score"],
+                    signals=risk["signals"],
+                    reason_text=risk["reason_text"],
+                    language=lang,
+                )
+                session.state = "BLOCK_SPEAK"
+                session.ask = "none"
+                session.pending_payment = None
+                return TurnResponse(
+                    intent=intent,
+                    entities=EntitiesModel(
+                        payee=pending.get("payee"),
+                        payee_known=pending.get("payee_known", False),
+                        amount=pending.get("amount"),
+                        bill_type=pending.get("bill_type"),
+                    ),
+                    language=parsed["language"],
+                    risk=RiskModel(**risk),
+                    reply=ReplyModel(text=_block_text(risk["reason_text"], lang), lang=lang, ask="none"),
+                    state="BLOCK_SPEAK",
+                    payment=PaymentModel(status="blocked", mode="none"),
+                    family_alert_id=alert["id"],
+                )
+
             # Idempotent: if already completed for this pending payment, return existing
             if session.completed_payment is not None:
                 pay_info = session.completed_payment
@@ -257,7 +299,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                         bill_type=pending.get("bill_type"),
                     ),
                     language=parsed["language"],
-                    risk=RiskModel(**(session.last_risk or {})),
+                    risk=RiskModel(**risk),
                     reply=ReplyModel(
                         text=_handoff_text(pending.get("payee") or "Payee", pending.get("amount") or 0, pay_info["mode"], lang),
                         lang=lang,
@@ -284,7 +326,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
                     bill_type=bill_type,
                 ),
                 language=parsed["language"],
-                risk=RiskModel(**(session.last_risk or {})),
+                risk=RiskModel(**risk),
                 reply=ReplyModel(
                     text=_handoff_text(payee, amount, pay_info["mode"], lang),
                     lang=lang,

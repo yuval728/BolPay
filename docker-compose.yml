@@ -3,9 +3,8 @@ services:
     build: .
     ports:
       - "8080:8080"
-    env_file:
-      - .env
     environment:
       PORT: "8080"
     # App starts cleanly with NO environment variables set.
     # Optional keyed features show "key not set" instead of crashing.
+    # Do NOT reference .env here — fresh clones have no .env file.
