@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FamilyAlert, PublicConfig, TurnResponse } from "../types";
 import { type LangHint, useVoicePipeline } from "../voice/useVoicePipeline";
+import { UI_STRINGS, resolveUILang } from "../i18n";
+import { useVoiceTurn } from "../hooks/useVoiceTurn";
+import { useFamilyStream } from "../hooks/useFamilyStream";
 
 const DEMO_PHRASES: Array<{
   label: string;
@@ -41,103 +44,63 @@ const DEMO_PHRASES: Array<{
   },
 ];
 
-type UILang = "en" | "hi" | "mr";
-
-const UI_STRINGS: Record<
-  UILang,
-  {
-    thinking: string;
-    familyAlerts: string;
-    language: string;
-    tapToSpeak: string;
-    listening: string;
-    youSaid: string;
-    repeat: string;
-    speaking: string;
-    yes: string;
-    no: string;
-    upiReady: string;
-    upiHint: string;
-    openUpi: string;
-    upiDisclaimer: string;
-    simReceipt: string;
-    familyApproved: string;
-    familyConfirmedScam: string;
-  }
-> = {
-  en: {
-    thinking: "Bolo Pay is thinking...",
-    familyAlerts: "Family Alerts",
-    language: "Language:",
-    tapToSpeak: "Tap to\nSpeak",
-    listening: "Listening...",
-    youSaid: "You said",
-    repeat: "Repeat",
-    speaking: "Speaking...",
-    yes: "YES",
-    no: "NO",
-    upiReady: "UPI Handoff Ready",
-    upiHint: "Tap below to open your UPI app. Enter your PIN only inside your UPI app.",
-    openUpi: "Open UPI App",
-    upiDisclaimer: "Opening UPI does not confirm payment completion. Please verify inside your UPI app.",
-    simReceipt: "Simulated Receipt (Demo)",
-    familyApproved: "Approved as safe by your family. You can proceed below.",
-    familyConfirmedScam: "Family confirmed this is a scam. Payment stays blocked.",
-  },
-  hi: {
-    thinking: "बोलो पे सोच रहा है...",
-    familyAlerts: "परिवार अलर्ट",
-    language: "भाषा:",
-    tapToSpeak: "बोलने के लिए\nदबाएँ",
-    listening: "सुन रहा हूँ...",
-    youSaid: "आपने कहा",
-    repeat: "फिर से सुनें",
-    speaking: "बोल रहा है...",
-    yes: "हाँ (YES)",
-    no: "नहीं (NO)",
-    upiReady: "UPI ऐप खोलने के लिए तैयार",
-    upiHint: "नीचे दबाकर UPI ऐप खोलें। PIN केवल UPI ऐप में ही डालें।",
-    openUpi: "UPI ऐप खोलें",
-    upiDisclaimer: "UPI ऐप खुलने से भुगतान पूरा नहीं होता। कृपया ऐप के अंदर जांच लें।",
-    simReceipt: "सिम्युलेटेड रसीद (डेमो)",
-    familyApproved: "परिवार ने इसे सुरक्षित बताया है। अब आप आगे बढ़ सकते हैं।",
-    familyConfirmedScam: "परिवार ने इसे फ्रॉड बताया है। पेमेंट बंद ही रहेगी।",
-  },
-  mr: {
-    thinking: "बोलो पे विचार करत आहे...",
-    familyAlerts: "कुटुंब अलर्ट",
-    language: "भाषा:",
-    tapToSpeak: "बोलण्यासाठी\nदाबा",
-    listening: "ऐकत आहे...",
-    youSaid: "तुम्ही म्हणालात",
-    repeat: "पुन्हा ऐका",
-    speaking: "बोलत आहे...",
-    yes: "हो (YES)",
-    no: "नाही (NO)",
-    upiReady: "UPI अ‍ॅप उघडण्यासाठी तयार",
-    upiHint: "खाली दाबून UPI अ‍ॅप उघडा. PIN फक्त UPI अ‍ॅपमध्येच टाका.",
-    openUpi: "UPI अ‍ॅप उघडा",
-    upiDisclaimer: "UPI अ‍ॅप उघडल्याने पेमेंट पूर्ण होत नाही. कृपया अ‍ॅपमध्ये तपासा.",
-    simReceipt: "सिम्युलेटेड पावती (डेमो)",
-    familyApproved: "कुटुंबाने हे सुरक्षित असल्याचे मान्य केले आहे. तुम्ही पुढे जाऊ शकता.",
-    familyConfirmedScam: "कुटुंबाने हे फसवणूक असल्याचे सांगितले आहे. पेमेंट थांबवली आहे.",
-  },
-};
-
 export function ElderPage() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [langHint, setLangHint] = useState<LangHint>("auto");
   const [transcript, setTranscript] = useState<string>("");
-  const [confidence, setConfidence] = useState<number>(1.0);
   const [turn, setTurn] = useState<TurnResponse | null>(null);
   const [familyStatusNote, setFamilyStatusNote] = useState<"approved" | "confirmed_scam" | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [debugOpen, setDebugOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const sessionIdRef = useRef<string>(`sess-${Math.random().toString(36).slice(2, 10)}`);
-  const lastInputWasVoiceRef = useRef<boolean>(false);
-  const autoListenTimerRef = useRef<number | null>(null);
+  const voice = useVoicePipeline({
+    config,
+    onTranscript: () => {
+      // handled by useVoiceTurn via sendTurn
+    },
+  });
+
+  const {
+    speakRef,
+    startListeningRef,
+    sendTurn,
+  } = useVoiceTurn({
+    onTurn: setTurn,
+    onTranscript: (text) => setTranscript(text),
+    onLatency: setLatencyMs,
+    onLoading: setLoading,
+    onFamilyStatus: setFamilyStatusNote,
+  });
+
+  speakRef.current = voice.speak;
+  startListeningRef.current = voice.startListening;
+
+  // Listen for two-way family resolution on blocked alerts
+  useFamilyStream({
+    turn,
+    voice,
+    onAlertUpdate: (updated: FamilyAlert) => {
+      if (updated.status === "approved_by_family" && updated.payment) {
+        setFamilyStatusNote("approved");
+        setTurn((prev) => {
+          if (!prev) return prev;
+          const resolvedLang = resolveUILang(langHint, prev.reply.lang);
+          const msg = UI_STRINGS[resolvedLang].familyApproved;
+          voice.speak(msg, resolvedLang);
+          return {
+            ...prev,
+            state: "HANDOFF",
+            risk: { ...prev.risk, level: "allow", reason_text: msg },
+            reply: { text: msg, lang: resolvedLang, ask: "none" },
+            payment: updated.payment!,
+          };
+        });
+      } else if (updated.status === "confirmed_scam") {
+        setFamilyStatusNote("confirmed_scam");
+      }
+    },
+  });
 
   useEffect(() => {
     fetch("/api/config")
@@ -146,124 +109,12 @@ export function ElderPage() {
       .catch(() => setConfig(null));
   }, []);
 
-  const speakRef = useRef<(t: string, l: string, onEnd?: () => void) => void>(() => {});
-  const startListeningRef = useRef<(hint: LangHint) => void>(() => {});
 
-  const sendTurn = useCallback(
-    async (
-      text: string,
-      conf: number,
-      hint: LangHint,
-      speakReply: (t: string, l: string, onEnd?: () => void) => void,
-      fromVoice = false
-    ) => {
-      if (autoListenTimerRef.current !== null) {
-        window.clearTimeout(autoListenTimerRef.current);
-        autoListenTimerRef.current = null;
-      }
-      lastInputWasVoiceRef.current = fromVoice;
-      setTranscript(text);
-      setConfidence(conf);
-      setFamilyStatusNote(null);
-      setLoading(true);
-      const t0 = performance.now();
-      try {
-        const res = await fetch("/api/turn", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            session_id: sessionIdRef.current,
-            text,
-            lang_hint: hint,
-            confidence: conf,
-          }),
-        });
-        const data: TurnResponse = await res.json();
-        setLatencyMs(Math.round(performance.now() - t0));
-        setTurn(data);
-        const shouldAutoListen =
-          fromVoice &&
-          (data.reply.ask === "confirm" ||
-            data.reply.ask === "second_confirm" ||
-            data.reply.ask === "clarify_confirm" ||
-            data.reply.ask === "phone_pressure_question");
 
-        speakReply(data.reply.text, data.reply.lang, () => {
-          if (shouldAutoListen) {
-            autoListenTimerRef.current = window.setTimeout(() => {
-              startListeningRef.current(hint);
-            }, 300);
-          }
-        });
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
+  const uiLang = resolveUILang(
+    langHint,
+    turn?.reply.lang ?? null,
   );
-
-  const voice = useVoicePipeline({
-    config,
-    onTranscript: (res) => {
-      sendTurn(res.text, res.confidence, res.langHint, speakRef.current, true);
-    },
-  });
-
-  speakRef.current = voice.speak;
-  startListeningRef.current = voice.startListening;
-
-  // Listen for two-way family resolution on blocked alerts
-  useEffect(() => {
-    const activeAlertId = turn?.family_alert_id;
-    if (!activeAlertId) return;
-
-    const es = new EventSource("/api/family/stream");
-    es.addEventListener("alert_update", (e) => {
-      try {
-        const updated: FamilyAlert = JSON.parse((e as MessageEvent).data);
-        if (updated.id !== activeAlertId) return;
-        if (updated.status === "approved_by_family" && updated.payment) {
-          setFamilyStatusNote("approved");
-          setTurn((prev) => {
-            if (!prev) return prev;
-            const resolvedLang: UILang =
-              prev.reply.lang === "mr" || prev.reply.lang === "hi" ? prev.reply.lang : "en";
-            const msg = UI_STRINGS[resolvedLang].familyApproved;
-            voice.speak(msg, resolvedLang);
-            return {
-              ...prev,
-              state: "HANDOFF",
-              risk: { ...prev.risk, level: "allow", reason_text: msg },
-              reply: { text: msg, lang: resolvedLang, ask: "none" },
-              payment: updated.payment!,
-            };
-          });
-        } else if (updated.status === "confirmed_scam") {
-          setFamilyStatusNote("confirmed_scam");
-        }
-      } catch {
-        // ignore parse error
-      }
-    });
-    return () => {
-      es.close();
-    };
-  }, [turn?.family_alert_id, voice]);
-
-  useEffect(() => {
-    return () => {
-      if (autoListenTimerRef.current !== null) {
-        window.clearTimeout(autoListenTimerRef.current);
-      }
-    };
-  }, []);
-
-  const uiLang: UILang =
-    langHint !== "auto"
-      ? langHint
-      : turn?.reply.lang === "hi" || turn?.reply.lang === "mr" || turn?.reply.lang === "en"
-      ? turn.reply.lang
-      : "en";
   const t = UI_STRINGS[uiLang];
 
   const isBasicVoiceMode = !config?.keys.sarvam || voice.basicVoiceFallback;
@@ -280,6 +131,21 @@ export function ElderPage() {
       : turn?.risk.level === "warn"
       ? "risk-warn"
       : "risk-allow";
+
+  const handleYes = useCallback(() => {
+    sendTurn("Haan", 1.0, langHint, voice.speak, false);
+  }, [langHint, sendTurn, voice.speak]);
+
+  const handleNo = useCallback(() => {
+    sendTurn("Nahi", 1.0, langHint, voice.speak, false);
+  }, [langHint, sendTurn, voice.speak]);
+
+  const handleDemoPhrase = useCallback(
+    (item: (typeof DEMO_PHRASES)[number]) => {
+      sendTurn(item.text, item.confidence ?? 1.0, item.langHint, voice.speak, false);
+    },
+    [sendTurn, voice.speak],
+  );
 
   return (
     <main className="app-shell">
@@ -398,7 +264,7 @@ export function ElderPage() {
             type="button"
             className="btn-yes"
             disabled={loading}
-            onClick={() => sendTurn("Haan", 1.0, langHint, voice.speak, false)}
+            onClick={handleYes}
           >
             {t.yes}
           </button>
@@ -406,7 +272,7 @@ export function ElderPage() {
             type="button"
             className="btn-no"
             disabled={loading}
-            onClick={() => sendTurn("Nahi", 1.0, langHint, voice.speak, false)}
+            onClick={handleNo}
           >
             {t.no}
           </button>
@@ -449,9 +315,7 @@ export function ElderPage() {
               type="button"
               className="demo-btn"
               disabled={loading}
-              onClick={() =>
-                sendTurn(item.text, item.confidence ?? 1.0, item.langHint, voice.speak, false)
-              }
+              onClick={() => handleDemoPhrase(item)}
             >
               {item.label}
             </button>
@@ -472,7 +336,6 @@ export function ElderPage() {
             {JSON.stringify(
               {
                 heard_text: transcript,
-                confidence,
                 latency_ms: latencyMs,
                 config,
                 response: turn,

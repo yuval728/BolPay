@@ -1,84 +1,21 @@
-import { useEffect, useState } from "react";
-import type { FamilyAlert, SavedPayee } from "../types";
+import { useCallback, useState } from "react";
+
+import { useFamilyAlerts } from "../hooks/useFamilyAlerts";
 
 export function FamilyPage() {
-  const [alerts, setAlerts] = useState<FamilyAlert[]>([]);
-  const [connected, setConnected] = useState(false);
-  const [familyPhone, setFamilyPhone] = useState<string>("+919820012345");
-  const [trustedPayees, setTrustedPayees] = useState<SavedPayee[]>([]);
   const [newPayeeName, setNewPayeeName] = useState("");
   const [payeeNotice, setPayeeNotice] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch("/api/family/alerts")
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d.alerts)) setAlerts(d.alerts);
-      })
-      .catch(() => {});
+  const {
+    alerts,
+    connected,
+    familyPhone,
+    trustedPayees,
+    busyId,
+    handleResolve,
+  } = useFamilyAlerts();
 
-    fetch("/api/mock")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.family_phone) setFamilyPhone(d.family_phone);
-        if (Array.isArray(d.saved_payees)) setTrustedPayees(d.saved_payees);
-      })
-      .catch(() => {});
-
-    const es = new EventSource("/api/family/stream");
-    es.onopen = () => setConnected(true);
-    es.addEventListener("snapshot", (e) => {
-      try {
-        const list = JSON.parse((e as MessageEvent).data);
-        if (Array.isArray(list)) setAlerts(list);
-      } catch {
-        // ignore parse error
-      }
-    });
-    es.addEventListener("alert", (e) => {
-      try {
-        const item: FamilyAlert = JSON.parse((e as MessageEvent).data);
-        setAlerts((prev) => [item, ...prev.filter((a) => a.id !== item.id)]);
-      } catch {
-        // ignore parse error
-      }
-    });
-    es.addEventListener("alert_update", (e) => {
-      try {
-        const updated: FamilyAlert = JSON.parse((e as MessageEvent).data);
-        setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      } catch {
-        // ignore parse error
-      }
-    });
-    es.onerror = () => setConnected(false);
-
-    return () => {
-      es.close();
-    };
-  }, []);
-
-  const handleResolve = async (alertId: string, decision: "approve" | "confirm_block") => {
-    setBusyId(alertId);
-    try {
-      const res = await fetch(`/api/family/alerts/${alertId}/resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.alert) {
-          setAlerts((prev) => prev.map((a) => (a.id === alertId ? data.alert : a)));
-        }
-      }
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleAddPayee = async (e: React.FormEvent) => {
+  const handleAddPayee = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newPayeeName.trim();
     if (!trimmed) return;
@@ -90,14 +27,11 @@ export function FamilyPage() {
     if (res.ok) {
       const data = await res.json();
       if (data.payee) {
-        setTrustedPayees((prev) =>
-          prev.some((p) => p.id === data.payee.id) ? prev : [...prev, data.payee]
-        );
         setPayeeNotice(`Added "${data.payee.display_name}" as a trusted payee.`);
         setNewPayeeName("");
       }
     }
-  };
+  }, [newPayeeName]);
 
   return (
     <main className="app-shell">
