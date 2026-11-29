@@ -25,6 +25,6 @@ COPY tests/ ./tests/
 # Copy built frontend assets
 COPY --from=frontend-builder /build/web/dist ./web/dist
 
-EXPOSE 8080
+EXPOSE 10000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

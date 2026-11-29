@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 
+import { Brand, ShieldIcon } from "../components/Brand";
 import { useFamilyAlerts } from "../hooks/useFamilyAlerts";
 
 export function FamilyPage() {
@@ -33,160 +34,25 @@ export function FamilyPage() {
     }
   }, [newPayeeName]);
 
+  const needsReview = alerts.filter(alert => !alert.status || alert.status === "blocked").length;
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <a href="/" className="brand">
-          Bolo Pay
-        </a>
-        <span className="badge">{connected ? "Live SSE Connected" : "Polling / Reconnecting"}</span>
-        <a href="/" className="nav-link">
-          Back to Elder UI
-        </a>
-      </header>
-
-      <h1 style={{ fontSize: "26px", margin: "8px 0 16px" }}>Family Safety Co-Pilot</h1>
-
-      <section className="card">
-        <div className="card-label">Trusted Contacts &amp; Billers</div>
-        <div style={{ fontSize: "16px", marginBottom: "10px", color: "var(--muted)" }}>
-          {trustedPayees.map((p) => p.display_name).join(" · ")}
-        </div>
-        <form onSubmit={handleAddPayee} style={{ display: "flex", gap: "8px" }}>
-          <input
-            type="text"
-            value={newPayeeName}
-            onChange={(e) => setNewPayeeName(e.target.value)}
-            placeholder="e.g. Dr. Kulkarni"
-            aria-label="Trusted payee name"
-            style={{
-              flex: 1,
-              padding: "10px 12px",
-              fontSize: "16px",
-              borderRadius: "8px",
-              border: "1px solid var(--border)",
-            }}
-          />
-          <button
-            type="submit"
-            style={{
-              padding: "10px 14px",
-              fontSize: "16px",
-              fontWeight: 700,
-              borderRadius: "8px",
-              border: "none",
-              background: "var(--primary)",
-              color: "#fff",
-              cursor: "pointer",
-            }}
-          >
-            Add
-          </button>
-        </form>
-        {payeeNotice && (
-          <div style={{ fontSize: "15px", color: "#2e7d32", marginTop: "8px" }}>{payeeNotice}</div>
-        )}
-      </section>
-
-      {alerts.length === 0 ? (
-        <section className="card">
-          <div className="card-label">No Blocked Attempts Yet</div>
-          <div>
-            When Bolo Pay blocks a suspicious payment or scam attempt, an alert card will appear
-            here immediately.
-          </div>
-        </section>
-      ) : (
-        alerts.map((alert) => {
+    <main className="app-shell family-shell">
+      <header className="topbar"><Brand /><nav aria-label="Main navigation"><span className={`badge ${connected ? "badge-connected" : "badge-basic"}`}><span className="status-dot" />{connected ? "Live updates" : "Reconnecting"}</span><a href="/" className="nav-link">Back to Bolo Pay <span aria-hidden="true">↗</span></a></nav></header>
+      <section className="family-hero"><div><p className="eyebrow">YOUR FAMILY CIRCLE</p><h1>Closer, even <em>from afar.</em></h1><p>A little reassurance for you. A little more independence for someone you love.</p></div><div className="family-metric"><strong>{needsReview.toString().padStart(2, "0")}</strong><span>awaiting your review</span></div></section>
+      <div className="family-layout"><section className="family-feed" aria-label="Payment activity"><div className="feed-heading"><h2>Payment activity</h2><span className="eyebrow">{alerts.length ? `${alerts.length} ${alerts.length === 1 ? "UPDATE" : "UPDATES"}` : "ALL QUIET FOR NOW"}</span></div>
+        {alerts.length === 0 ? <div className="empty-state"><div className="empty-emblem"><ShieldIcon /></div><h3>Nothing needs your attention</h3><p>When a payment needs a second look, you’ll find the details here. Your family member stays in control.</p></div> : alerts.map(alert => {
           const status = alert.status || "blocked";
-          const cardClass =
-            status === "approved_by_family" ? "card risk-allow" : "card risk-block";
-          const statusLabel =
-            status === "approved_by_family"
-              ? "APPROVED BY FAMILY"
-              : status === "confirmed_scam"
-              ? "CONFIRMED SCAM"
-              : "BLOCKED";
-
-          return (
-            <section key={alert.id} className={cardClass}>
-              <div className="card-label">
-                {statusLabel} · Risk Score {alert.risk_score} ·{" "}
-                {new Date(alert.timestamp).toLocaleTimeString()}
-              </div>
-              <div>
-                <strong>Attempted Payee:</strong> {alert.payee}
-                {alert.amount !== null ? ` (₹${alert.amount})` : ""}
-              </div>
-              <div style={{ marginTop: "6px" }}>
-                <strong>Heard:</strong> &ldquo;{alert.attempted_text}&rdquo;
-              </div>
-              <div style={{ marginTop: "6px" }}>
-                <strong>Reason:</strong> {alert.reason_text}
-              </div>
-              <div style={{ marginTop: "8px", fontSize: "16px" }}>
-                <strong>Signals:</strong>{" "}
-                {alert.signals.map((s) => `${s.id} (+${s.weight})`).join(", ")}
-              </div>
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "14px" }}>
-                <a
-                  href={`tel:${familyPhone}`}
-                  style={{
-                    padding: "10px 14px",
-                    fontSize: "16px",
-                    fontWeight: 700,
-                    borderRadius: "8px",
-                    background: "#1a237e",
-                    color: "#fff",
-                    textDecoration: "none",
-                  }}
-                >
-                  📞 Call Parent
-                </a>
-                {status === "blocked" && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busyId === alert.id}
-                      onClick={() => handleResolve(alert.id, "approve")}
-                      style={{
-                        padding: "10px 14px",
-                        fontSize: "16px",
-                        fontWeight: 700,
-                        borderRadius: "8px",
-                        border: "none",
-                        background: "#15803d",
-                        color: "#fff",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Review: Ask Parent to Confirm
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === alert.id}
-                      onClick={() => handleResolve(alert.id, "confirm_block")}
-                      style={{
-                        padding: "10px 14px",
-                        fontSize: "16px",
-                        fontWeight: 700,
-                        borderRadius: "8px",
-                        border: "none",
-                        background: "#b91c1c",
-                        color: "#fff",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Confirm Scam
-                    </button>
-                  </>
-                )}
-              </div>
-            </section>
-          );
-        })
-      )}
+          return <article key={alert.id} className={`card alert-card ${status === "approved_by_family" ? "risk-allow" : "risk-block"}`}>
+            <div className="alert-meta"><span className="alert-state">{status === "approved_by_family" ? "Reviewed · Awaiting elder confirmation" : status === "confirmed_scam" ? "Confirmed scam" : "Payment paused"}</span><time dateTime={alert.timestamp}>{new Date(alert.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></div>
+            <h3 className="alert-payee">{alert.payee}<span>{alert.amount !== null ? `₹${alert.amount.toLocaleString("en-IN")}` : ""}</span></h3>
+            <blockquote className="alert-quote">“{alert.attempted_text}”</blockquote><p className="alert-reason">{alert.reason_text}</p>
+            <details className="risk-details"><summary>View risk details</summary><p>Risk score: {alert.risk_score}</p><p>{alert.signals.map(signal => `${signal.id.replace(/_/g, " ")} (+${signal.weight})`).join(", ")}</p></details>
+            <div className="alert-actions"><a href={`tel:${familyPhone}`} className="alert-action">Call parent ↗</a>{status === "blocked" && <><button type="button" className="alert-action review" disabled={busyId === alert.id} onClick={() => handleResolve(alert.id, "approve")}>Ask parent to confirm</button><button type="button" className="alert-action danger" disabled={busyId === alert.id} onClick={() => handleResolve(alert.id, "confirm_block")}>Confirm scam</button></>}</div>
+          </article>;
+        })}
+      </section>
+      <aside className="contacts-card"><p className="eyebrow">FAMILIAR FACES & EVERYDAY BILLS</p><h2>Saved recipients</h2><ul className="contact-list">{trustedPayees.map(payee => <li key={payee.id}><span className="contact-avatar" aria-hidden="true">{payee.display_name.slice(0, 1)}</span>{payee.display_name}</li>)}</ul><form onSubmit={handleAddPayee} className="contact-form"><label htmlFor="new-payee">Add someone you know</label><input id="new-payee" type="text" value={newPayeeName} onChange={e => setNewPayeeName(e.target.value)} placeholder="e.g. Dr. Kulkarni" aria-label="Trusted payee name" /><button type="submit" className="small-primary">Add</button></form>{payeeNotice && <p className="contact-notice" role="status">{payeeNotice}</p>}<p className="disclaimer">Adding a name does not configure a payment address. Your family member still confirms each payment.</p></aside></div>
+      <footer className="site-footer"><Brand /><p>Care, without taking over.</p><span>Made for a more familiar tomorrow.</span></footer>
     </main>
   );
 }

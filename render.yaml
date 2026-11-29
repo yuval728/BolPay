@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: bolpay
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/config
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: ENABLE_REAL_UPI
+        value: "false"

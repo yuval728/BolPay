@@ -14,6 +14,12 @@ docker compose up
 
 Open **http://localhost:8080** — the app is fully functional with no environment variables set.
 
+## Free hosted demo on Render
+
+The repository includes [`render.yaml`](render.yaml) for a free Render web service. In Render, create a **Blueprint** from this public GitHub repository and select the `render.yaml` configuration. It builds the Dockerfile, binds the `PORT` Render provides, and keeps real UPI disabled; no API keys are needed for the demo flows.
+
+Render's free web services sleep after 15 minutes without traffic, so the first visit after inactivity may take about a minute to wake. The demo uses in-memory state, which can reset when the service restarts. Phone microphone access works over Render's HTTPS URL. See [Render's free plan limits](https://render.com/docs/free).
+
 ---
 
 ## Round 2 submission materials

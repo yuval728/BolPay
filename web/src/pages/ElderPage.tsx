@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FamilyAlert, PublicConfig, TurnResponse } from "../types";
 import { type LangHint, useVoicePipeline } from "../voice/useVoicePipeline";
-import { UI_STRINGS, resolveUILang } from "../i18n";
+import { UI_STRINGS, EXPERIENCE_COPY, resolveUILang } from "../i18n";
 import { useVoiceTurn } from "../hooks/useVoiceTurn";
+import { Brand, MicIcon, ShieldIcon } from "../components/Brand";
 import { useFamilyStream } from "../hooks/useFamilyStream";
 
 const DEMO_PHRASES: Array<{
@@ -107,6 +108,7 @@ export function ElderPage() {
     turn?.reply.lang ?? null,
   );
   const t = UI_STRINGS[uiLang];
+  const copy = EXPERIENCE_COPY[uiLang];
 
   const isBasicVoiceMode = !config?.keys.sarvam || voice.basicVoiceFallback;
   const needsConfirmation =
@@ -117,7 +119,7 @@ export function ElderPage() {
     voice.showBigFallbackButtons;
 
   const riskClass =
-    turn?.risk.level === "block"
+    familyStatusNote === "approved" ? "risk-warn" : turn?.risk.level === "block"
       ? "risk-block"
       : turn?.risk.level === "warn"
       ? "risk-warn"
@@ -142,211 +144,61 @@ export function ElderPage() {
   );
 
   return (
-    <main className="app-shell">
-      {loading && (
-        <div className="loading-overlay">
-          <div className="loading-spinner"></div>
-          <div className="loading-text">{t.thinking}</div>
-        </div>
-      )}
-      {error && <div role="alert">{error}</div>}
+    <main className="app-shell" lang={uiLang === "en" ? "en-IN" : uiLang === "hi" ? "hi-IN" : "mr-IN"}>
       <header className="topbar">
-        <a href="/" className="brand">
-          Bolo Pay
-        </a>
-        <span className={`badge ${isBasicVoiceMode ? "badge-basic" : ""}`}>
-          {isBasicVoiceMode ? "Basic voice mode" : "Sarvam voice mode"}
-        </span>
-        <a href="/family" className="nav-link">
-          {t.familyAlerts}
-        </a>
+        <Brand />
+        <nav aria-label="Main navigation"><span className={`badge ${isBasicVoiceMode ? "badge-basic" : "badge-connected"}`}><span className="status-dot" />{isBasicVoiceMode ? "Basic voice mode" : "Sarvam voice mode"}</span><a href="/family" className="nav-link"><ShieldIcon />{t.familyAlerts}<span aria-hidden="true">↗</span></a></nav>
       </header>
 
-      {familyStatusNote === "approved" && (
-        <div className="risk-banner" style={{ background: "#e8f5e9", color: "#1b5e20", border: "2px solid #2e7d32", marginBottom: "16px" }}>
-          <span>{t.familyApproved}</span>
-        </div>
-      )}
+      <section className="hero">
+        <p className="eyebrow"><span className="tiny-star" aria-hidden="true">✦</span>{copy.eyebrow}</p>
+        <h1>{copy.title}<br /><em>{copy.titleAccent}</em></h1>
+        <p className="hero-description">{copy.intro}</p>
+      </section>
 
-      {familyStatusNote === "confirmed_scam" && (
-        <div className="risk-banner block" style={{ marginBottom: "16px" }}>
-          <span>{t.familyConfirmedScam}</span>
-        </div>
-      )}
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+      {familyStatusNote === "approved" && <div className="notice notice-review" role="status">{t.familyApproved}</div>}
+      {familyStatusNote === "confirmed_scam" && <div className="notice notice-error" role="status">{t.familyConfirmedScam}</div>}
 
-      {turn && turn.risk.level && turn.risk.level !== "allow" && (
-        <div
-          className={`risk-banner ${turn.risk.level}`}
-          style={{ marginBottom: "16px" }}
-        >
-          <span>{turn.risk.level.toUpperCase()} — {turn.risk.reason_text}</span>
+      <div className="experience-grid">
+        <div className="conversation-column">
+          <section className={`voice-stage ${voice.listening ? "is-listening" : ""}`}>
+            <div className="stage-heading"><span className="eyebrow">{copy.companion}</span><span className="stage-status"><span className={`status-dot ${voice.listening ? "active" : ""}`} />{voice.listening ? t.listening : copy.allSet}</span></div>
+            <div className="mic-area">
+              <div className="mic-orbit"><button type="button" className={`mic-btn ${voice.listening ? "listening" : ""}`} disabled={loading} onClick={() => voice.startListening(langHint)} aria-label={t.tapToSpeak}><MicIcon /><span>{voice.listening ? t.listening : t.tapToSpeak}</span></button></div>
+              <p className="voice-prompt">{copy.voiceHint}</p>
+              <p className={`voice-status ${voice.voiceStatus || voice.speaking || loading ? "has-status" : ""}`} aria-live="polite">{loading ? t.thinking : voice.speaking ? t.speaking : voice.voiceStatus || copy.micHint}</p>
+            </div>
+            <div className="language-control"><label htmlFor="lang-select">{copy.language}</label><select id="lang-select" className="lang-select" value={langHint} onChange={e => setLangHint(e.target.value as LangHint)}><option value="auto">Auto (HI / MR / EN)</option><option value="hi">Hindi (हिन्दी)</option><option value="mr">Marathi (मराठी)</option><option value="en">English</option></select></div>
+          </section>
+
+          <div className="conversation" aria-live="polite" aria-busy={loading}>
+            {transcript && <section className="transcript"><span className="card-label">{t.youSaid}</span><p>“{transcript}”</p></section>}
+            {turn && <section className={`card reply-card ${riskClass}`}>
+              <div className="reply-heading"><span className="card-label">{copy.reply}</span><button type="button" className="repeat-btn" onClick={() => voice.speak(turn.reply.text, turn.reply.lang)}><span aria-hidden="true">↻</span> {t.repeat}</button></div>
+              {turn.risk.level !== "allow" && <div className={`risk-banner ${familyStatusNote === "approved" ? "warn" : turn.risk.level}`}>{turn.risk.level === "block" && familyStatusNote !== "approved" ? copy.paused : copy.review}</div>}
+              <p className="reply-text">{turn.reply.text}</p>
+              {turn.risk.reason_text && <p className="reason-text">{turn.risk.reason_text}</p>}
+            </section>}
+          </div>
+
+          {needsConfirmation && <section className="confirmation"><div className="yes-no-row"><button type="button" className="btn-yes" disabled={loading} onClick={handleYes}>{t.yes}<span aria-hidden="true">✓</span></button><button type="button" className="btn-no" disabled={loading} onClick={handleNo}>{t.no}<span aria-hidden="true">×</span></button></div><button type="button" className="cancel-btn" disabled={loading} onClick={() => { voice.stopListening(); void sendTurn("cancel", 1, langHint, voice.speak); }}>{copy.cancel}</button></section>}
+
+          {turn?.payment.status === "ready" && turn.payment.upi_link && <section className="card payment-card"><div className="card-label">{t.upiReady}</div><p>{t.upiHint}</p><a href={turn.payment.upi_link} className="btn-upi">{t.openUpi}<span aria-hidden="true">↗</span></a><p className="disclaimer">{t.upiDisclaimer}</p></section>}
+          {turn?.payment.status === "ready" && turn.payment.simulated_receipt && <section className="card receipt-card"><div className="receipt-heading"><span className="receipt-check" aria-hidden="true">✓</span><span className="card-label">{t.simReceipt}</span></div><p className="receipt-amount">₹{turn.payment.simulated_receipt.amount.toLocaleString("en-IN")}</p><p>{turn.payment.simulated_receipt.payee}</p><div className="receipt-reference">{turn.payment.simulated_receipt.receipt_id}</div><p className="disclaimer">{turn.payment.simulated_receipt.note}</p></section>}
         </div>
-      )}
-      <div className="controls-row">
-        <label htmlFor="lang-select" style={{ fontSize: "18px", fontWeight: 700 }}>
-          {t.language}
-        </label>
-        <select
-          id="lang-select"
-          className="lang-select"
-          value={langHint}
-          onChange={(e) => setLangHint(e.target.value as LangHint)}
-        >
-          <option value="auto">Auto (HI / MR / EN)</option>
-          <option value="hi">Hindi (हिन्दी)</option>
-          <option value="mr">Marathi (मराठी)</option>
-          <option value="en">English</option>
-        </select>
+
+        <aside className="companion-aside">
+          <section className="family-invitation"><div className="family-emblem"><ShieldIcon /></div><span className="eyebrow">FAMILY CIRCLE</span><h2>{copy.family}</h2><p>{copy.familyBody}</p><a href="/family" className="family-cta">{copy.familyLink}<span aria-hidden="true">↗</span></a><div className="family-monogram" aria-hidden="true">B.</div></section>
+          <div className="reassurance"><ShieldIcon /><p>{copy.confirmHint}<br /><span>{copy.privacy}</span></p></div>
+          {config?.upi === "simulated" && <p className="demo-notice">{copy.demoMode}</p>}
+        </aside>
       </div>
 
-      <section className="mic-area">
-        <button
-          type="button"
-          className={`mic-btn ${voice.listening ? "listening" : ""}`}
-          disabled={loading}
-          onClick={() => voice.startListening(langHint)}
-          aria-label={t.tapToSpeak}
-        >
-          {voice.listening ? t.listening : t.tapToSpeak}
-        </button>
-        {voice.speaking && (
-          <div className="voice-status" style={{ color: "#1a237e", fontWeight: 700 }}>
-            🔊 {t.speaking}
-          </div>
-        )}
-        {voice.voiceStatus && <div className="voice-status">{voice.voiceStatus}</div>}
-      </section>
+      <section className="demo-section"><div className="section-heading"><div><p className="eyebrow">A FEW WAYS TO BEGIN</p><h2>{copy.demo}</h2></div><p>{copy.demoHint}</p></div><div className="demo-grid">{DEMO_PHRASES.map((item,index) => <button key={item.label} type="button" className={`demo-btn demo-${index}`} aria-label={item.label} disabled={loading} onClick={() => handleDemoPhrase(item)}><span className="demo-number">0{index+1}</span><span className="demo-phrase">{item.text}</span><span className="demo-arrow" aria-hidden="true">↗</span><span className="demo-language">{item.langHint === "mr" ? "मराठी" : item.langHint === "hi" ? "हिन्दी" : "English"}</span></button>)}</div></section>
 
-      {transcript && (
-        <section className="card">
-          <div className="card-label">{t.youSaid}</div>
-          <div>{transcript}</div>
-        </section>
-      )}
-
-      {turn && (
-        <section className={`card ${riskClass}`}>
-          <div className="card-label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span>
-              Bolo Pay ({turn.risk.level.toUpperCase()} · score {turn.risk.score})
-            </span>
-            <button
-              type="button"
-              onClick={() => voice.speak(turn.reply.text, turn.reply.lang)}
-              style={{
-                padding: "8px 14px",
-                fontSize: "16px",
-                fontWeight: 700,
-                borderRadius: "8px",
-                border: "2px solid var(--primary)",
-                background: "#fff",
-                color: "var(--primary)",
-                cursor: "pointer",
-              }}
-            >
-              🔊 {t.repeat}
-            </button>
-          </div>
-          <div style={{ fontWeight: 700 }}>{turn.reply.text}</div>
-          {turn.risk.reason_text && (
-            <div style={{ fontSize: "18px", marginTop: "8px" }}>{turn.risk.reason_text}</div>
-          )}
-        </section>
-      )}
-
-      {needsConfirmation && (
-        <section className="yes-no-row">
-          <button
-            type="button"
-            className="btn-yes"
-            disabled={loading}
-            onClick={handleYes}
-          >
-            {t.yes}
-          </button>
-          <button
-            type="button"
-            className="btn-no"
-            disabled={loading}
-            onClick={handleNo}
-          >
-            {t.no}
-          </button>
-        </section>
-      )}
-
-      {needsConfirmation && <button type="button" className="btn-no" disabled={loading} onClick={() => {
-        voice.stopListening();
-        void sendTurn("cancel", 1, langHint, voice.speak);
-      }}>Cancel payment</button>}
-
-      {turn?.payment.status === "ready" && turn.payment.upi_link && (
-        <section className="card risk-allow">
-          <div className="card-label">{t.upiReady}</div>
-          <div>{t.upiHint}</div>
-          <a href={turn.payment.upi_link} className="btn-upi">
-            {t.openUpi}
-          </a>
-          <div className="disclaimer">{t.upiDisclaimer}</div>
-        </section>
-      )}
-
-      {turn?.payment.status === "ready" && turn.payment.simulated_receipt && (
-        <section className="card risk-allow">
-          <div className="card-label">{t.simReceipt}</div>
-          <div>
-            <strong>Payee:</strong> {turn.payment.simulated_receipt.payee}
-          </div>
-          <div>
-            <strong>Amount:</strong> ₹{turn.payment.simulated_receipt.amount}
-          </div>
-          <div>
-            <strong>Receipt ID:</strong> {turn.payment.simulated_receipt.receipt_id}
-          </div>
-          <div className="disclaimer">{turn.payment.simulated_receipt.note}</div>
-        </section>
-      )}
-
-      <section className="card">
-        <div className="card-label">Demo Phrases (No Mic Needed)</div>
-        <div className="demo-grid">
-          {DEMO_PHRASES.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className="demo-btn"
-              disabled={loading}
-              onClick={() => handleDemoPhrase(item)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section style={{ marginBottom: "24px" }}>
-        <button
-          type="button"
-          className="debug-toggle"
-          onClick={() => setDebugOpen((prev) => !prev)}
-        >
-          {debugOpen ? "Hide Debug Drawer ▲" : "Show Debug Drawer ▼"}
-        </button>
-        {debugOpen && (
-          <pre className="debug-pre">
-            {JSON.stringify(
-              {
-                heard_text: transcript,
-                latency_ms: latencyMs,
-                config,
-                response: turn,
-              },
-              null,
-              2
-            )}
-          </pre>
-        )}
-      </section>
+      <footer className="site-footer"><Brand /><p>{copy.footer}</p><span>Made for a more familiar tomorrow.</span></footer>
+      <section className="debug-section"><button type="button" className="debug-toggle" onClick={() => setDebugOpen(prev => !prev)}>{debugOpen ? "Hide Debug Drawer ▲" : "Show Debug Drawer ▼"}</button>{debugOpen && <pre className="debug-pre">{JSON.stringify({ heard_text: transcript, latency_ms: latencyMs, config, response: turn }, null, 2)}</pre>}</section>
     </main>
   );
 }
