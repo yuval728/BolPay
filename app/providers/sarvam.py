@@ -12,7 +12,7 @@ from app.config import load_settings
 from app.providers.rate_limit import limiter
 
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
-SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
+SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech/stream"
 
 # In-memory cache for TTS audio base64 keyed by (lang, text_hash)
 _TTS_CACHE: dict[str, dict[str, Any]] = {}
@@ -80,10 +80,12 @@ async def synthesize_speech(
 
     target_lang = {"hi": "hi-IN", "mr": "mr-IN", "en": "en-IN"}.get(lang, "hi-IN")
     payload = {
-        "inputs": [text[:500]],
+        "text": text[:500],
         "target_language_code": target_lang,
-        "speaker": "anushka",
-        "model": "bulbul:v2",
+        "speaker": "shubh_enhi_ads",
+        "model": "bulbul:v4-flash",
+        "pace": 1,
+        "speech_sample_rate": 24000,
     }
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
