@@ -94,3 +94,36 @@ export function resolveUILang(
   }
   return "en";
 }
+
+export const EXPERIENCE_COPY = {
+  en: {
+    eyebrow: "A little help, whenever you need it", title: "Everyday payments.", titleAccent: "At your own pace.",
+    intro: "Just tell us what you’d like to do. We’ll take it one step at a time.", companion: "Your voice companion",
+    voiceHint: "Try saying “Pay my electricity bill.”", micHint: "Tap once. Speak naturally.",
+    confirmHint: "You confirm before every payment.", family: "Your family, close by", familyBody: "When a payment needs another look, your family can help you review it.",
+    familyLink: "Visit your family circle", demo: "Try a conversation", demoHint: "Explore a few examples. No microphone needed.",
+    cancel: "Cancel payment", language: "Speak in your language", reply: "Bolo Pay", allSet: "Ready when you are",
+    review: "Let’s double-check", paused: "Payment paused", footer: "A little more independence. A little less worry.",
+    privacy: "Your PIN stays in your UPI app.", demoMode: "Demo experience · Payments are simulated",
+  },
+  hi: {
+    eyebrow: "जब भी ज़रूरत हो, हम साथ हैं", title: "रोज़ के भुगतान।", titleAccent: "आपकी अपनी रफ़्तार से।",
+    intro: "बस बताइए आपको क्या करना है। हम एक-एक कदम साथ चलेंगे।", companion: "आपका आवाज़ साथी",
+    voiceHint: "कहकर देखें “बिजली का बिल भर दो।”", micHint: "एक बार दबाएँ। आराम से बोलें।",
+    confirmHint: "हर भुगतान से पहले आपकी अनुमति।", family: "परिवार का साथ", familyBody: "जब किसी भुगतान को फिर से देखना हो, आपका परिवार मदद कर सकता है।",
+    familyLink: "परिवार से जुड़ें", demo: "बात करके देखें", demoHint: "कुछ उदाहरण आज़माएँ। माइक की ज़रूरत नहीं।",
+    cancel: "भुगतान रद्द करें", language: "अपनी भाषा में बोलें", reply: "बोलो पे", allSet: "जब आप तैयार हों",
+    review: "एक बार फिर जाँचें", paused: "भुगतान रोका गया", footer: "थोड़ी और आज़ादी। थोड़ी कम चिंता।",
+    privacy: "PIN केवल आपके UPI ऐप में।", demoMode: "डेमो · कोई असली भुगतान नहीं",
+  },
+  mr: {
+    eyebrow: "गरज असेल तेव्हा, आम्ही सोबत आहोत", title: "रोजची देयके.", titleAccent: "तुमच्या स्वतःच्या गतीने.",
+    intro: "काय करायचे आहे ते सांगा. एकेक पाऊल सोबत घेऊया.", companion: "तुमचा आवाजाचा साथी",
+    voiceHint: "म्हणून पाहा “माझे वीज बिल भरा.”", micHint: "एकदा दाबा. सहज बोला.",
+    confirmHint: "प्रत्येक पेमेंटपूर्वी तुमची परवानगी.", family: "कुटुंबाची साथ", familyBody: "पेमेंट पुन्हा तपासायचे असल्यास तुमचे कुटुंब मदत करू शकते.",
+    familyLink: "कुटुंबाशी जोडा", demo: "बोलून पाहा", demoHint: "काही उदाहरणे वापरून पाहा. माइकची गरज नाही.",
+    cancel: "पेमेंट रद्द करा", language: "तुमच्या भाषेत बोला", reply: "बोलो पे", allSet: "तुम्ही तयार असाल तेव्हा",
+    review: "पुन्हा तपासूया", paused: "पेमेंट थांबवले", footer: "थोडे अधिक स्वातंत्र्य. थोडी कमी चिंता.",
+    privacy: "PIN फक्त तुमच्या UPI अ‍ॅपमध्ये.", demoMode: "डेमो · खरे पेमेंट नाही",
+  },
+};
