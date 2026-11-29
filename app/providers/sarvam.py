@@ -15,7 +15,7 @@ from app.logging import stt_logger, tts_logger
 from app.providers.rate_limit import limiter
 
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
-SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech/stream"
+SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 
 # In-memory cache for TTS audio base64 keyed by (lang, text_hash)
 _TTS_CACHE: dict[str, dict[str, Any]] = {}
@@ -260,7 +260,21 @@ async def synthesize_speech(
                 json=payload,
             )
             resp.raise_for_status()
-            data = resp.json()
+            # Sarvam TTS stream endpoint returns JSON with "audios" field;
+            # if response is not JSON (binary stream), treat as provider error
+            # and fall back to browser TTS.
+            try:
+                data = resp.json()
+            except ValueError:
+                tts_logger.error(
+                    "tts_non_json_response",
+                    client_ip=client_ip,
+                    error="Sarvam TTS returned non-JSON response (binary stream)",
+                    error_type="non_json_response",
+                    duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+                )
+                raise HTTPException(status_code=502, detail={"error": "provider_error", "message": "Sarvam TTS returned non-JSON response"})
+
             audios = data.get("audios") or []
             if not audios:
                 tts_logger.error(

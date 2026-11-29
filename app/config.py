@@ -10,6 +10,7 @@ import os
 import structlog
 import time
 from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 from app.logging import api_logger
 
@@ -27,11 +28,34 @@ class Settings:
     port: int
 
 
-def load_settings() -> Settings:
-    """Load settings from environment variables with safe keyless defaults."""
+def load_settings(override: Optional[Dict[str, str]] = None) -> Settings:
+    """Load settings from environment variables with safe keyless defaults.
+
+    Args:
+        override: Optional dict of {env_var: value} to override environment values.
+                  Used by tests and deployment scripts to simulate keyed/keyless mode.
+    """
     start_time = time.monotonic()
+
+    # Base environment values
+    sarvam_key = os.getenv("SARVAM_API_KEY", "").strip()
+    llm_key = os.getenv("LLM_API_KEY", "").strip()
+    llm_provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+    llm_model = os.getenv("LLM_MODEL", "").strip()
+    demo_upi_vpa = os.getenv("DEMO_UPI_VPA", "").strip()
     cap_raw = os.getenv("DAILY_REQUEST_CAP", "200").strip()
     port_raw = os.getenv("PORT", "8080").strip()
+
+    # Apply overrides if provided (for testing/deployment flexibility)
+    if override:
+        sarvam_key = override.get("SARVAM_API_KEY", sarvam_key)
+        llm_key = override.get("LLM_API_KEY", llm_key)
+        llm_provider = override.get("LLM_PROVIDER", llm_provider).strip().lower()
+        llm_model = override.get("LLM_MODEL", llm_model).strip()
+        demo_upi_vpa = override.get("DEMO_UPI_VPA", demo_upi_vpa).strip()
+        cap_raw = override.get("DAILY_REQUEST_CAP", cap_raw).strip()
+        port_raw = override.get("PORT", port_raw).strip()
+
     try:
         daily_cap = max(1, int(cap_raw))
     except ValueError:
@@ -42,11 +66,11 @@ def load_settings() -> Settings:
         port = 8080
 
     settings = Settings(
-        sarvam_api_key=os.getenv("SARVAM_API_KEY", "").strip(),
-        llm_api_key=os.getenv("LLM_API_KEY", "").strip(),
-        llm_provider=os.getenv("LLM_PROVIDER", "gemini").strip().lower(),
-        llm_model=os.getenv("LLM_MODEL", "").strip(),
-        demo_upi_vpa=os.getenv("DEMO_UPI_VPA", "").strip(),
+        sarvam_api_key=sarvam_key,
+        llm_api_key=llm_key,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        demo_upi_vpa=demo_upi_vpa,
         daily_request_cap=daily_cap,
         port=port,
     )
@@ -60,7 +84,8 @@ def load_settings() -> Settings:
         demo_upi_vpa_present=bool(settings.demo_upi_vpa),
         daily_request_cap=settings.daily_request_cap,
         port=settings.port,
-        duration_ms=round((__import__("time").monotonic() - start_time) * 1000, 2),
+        duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+        _override_used=bool(override),
     )
     return settings
 
