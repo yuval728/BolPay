@@ -81,11 +81,14 @@ export function useVoiceTurn({
             data.reply.ask === "second_confirm" ||
             data.reply.ask === "clarify_confirm" ||
             data.reply.ask === "phone_pressure_question");
+        const followupHint: LangHint = hint === "auto"
+          ? (data.language === "en" || data.language === "mr" ? data.language : "hi")
+          : hint;
 
         speakReply(data.reply.text, data.reply.lang, () => {
           if (shouldAutoListen && version === requestVersion.current) {
             autoListenTimerRef.current = window.setTimeout(() => {
-              startListeningRef.current(hint);
+              startListeningRef.current(followupHint);
             }, 300);
           }
         });

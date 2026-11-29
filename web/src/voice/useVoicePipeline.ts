@@ -5,8 +5,8 @@ export type LangHint = "auto" | "hi" | "mr" | "en";
 export interface VoiceResult { text: string; confidence: number; langHint: LangHint }
 interface Options { config: PublicConfig | null; onTranscript: (result: VoiceResult) => void }
 interface Recognition {
-  lang: string; interimResults: boolean; maxAlternatives: number;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string; confidence: number }>> }) => void) | null;
+  lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string; confidence: number }> & { isFinal?: boolean }> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null; onend: (() => void) | null;
   start(): void; stop(): void;
 }
@@ -168,8 +168,9 @@ export function useVoicePipeline({ config, onTranscript }: Options) {
   const startListening = useCallback(async (langHint: LangHint) => {
     stopSpeechOutput();
     if (active.current) {
-      // A second tap submits an encoded recording; browser recognition stops.
+      // A second tap finishes either the recording or the browser recognition.
       if (recorder.current?.state === "recording") recorder.current.stop();
+      else if (recognition.current) recognition.current.stop();
       else stopListening();
       return;
     }
@@ -198,18 +199,43 @@ export function useVoicePipeline({ config, onTranscript }: Options) {
         setVoiceStatus("Speech recognition is unavailable. Use demo phrases or Yes/No buttons."); return;
       }
       const rec = new Ctor(); recognition.current = rec;
-      rec.lang = LANG[langHint]; rec.interimResults = false; rec.maxAlternatives = 1;
+      rec.lang = LANG[langHint]; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+      let transcript = "";
+      let finished = false;
+      let silenceTimer: number | null = null;
+      const finish = (stopRecognizer = false) => {
+        if (finished || !current()) return;
+        finished = true;
+        if (silenceTimer !== null) window.clearTimeout(silenceTimer);
+        silenceTimer = null;
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        timer.current = null;
+        if (recognition.current === rec) recognition.current = null;
+        rec.onresult = null; rec.onerror = null; rec.onend = null;
+        if (stopRecognizer) { try { rec.stop(); } catch { /* already stopped */ } }
+        if (transcript.trim()) deliver(transcript.trim(), 0.85);
+        else noSpeech();
+      };
       rec.onresult = event => {
-        const first = event.results[0]?.[0];
-        if (first?.transcript.trim()) deliver(first.transcript, first.confidence > 0 ? first.confidence : 0.85);
+        // The Web Speech API may emit several interim/final results for one
+        // utterance. Keep the current result list and submit only after silence.
+        transcript = Array.from(event.results)
+          .map(result => result[0]?.transcript.trim() ?? "")
+          .filter(Boolean)
+          .join(" ");
+        if (!transcript) return;
+        setVoiceStatus("Listening... Speak now");
+        if (silenceTimer !== null) window.clearTimeout(silenceTimer);
+        silenceTimer = window.setTimeout(() => finish(true), 1600);
       };
       rec.onerror = event => {
         if (!current()) return;
-        noSpeech();
-        setVoiceStatus(event.error === "not-allowed" ? "Microphone permission denied. Use demo phrases." : "Could not hear clearly. Please try again.");
+        finish();
+        if (event.error === "not-allowed") setVoiceStatus("Microphone permission denied. Use demo phrases.");
+        else if (!transcript.trim()) setVoiceStatus("Could not hear clearly. Please try again.");
       };
-      rec.onend = () => { if (current()) { active.current = false; setListening(false); clearCapture(); } };
-      timer.current = window.setTimeout(() => { rec.stop(); noSpeech(); }, 8000);
+      rec.onend = () => finish();
+      timer.current = window.setTimeout(() => finish(true), 30000);
       setListening(true); setVoiceStatus("Listening... Speak now");
       try { rec.start(); } catch { noSpeech(); }
     };
