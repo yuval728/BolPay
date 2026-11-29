@@ -38,14 +38,19 @@ async def transcribe_audio(
     if not limiter.allow_request(client_ip):
         raise HTTPException(status_code=429, detail={"error": "rate_limit_exceeded"})
 
-    lang_code = {"hi": "hi-IN", "mr": "mr-IN", "en": "en-IN"}.get(lang_hint, "unknown")
+    lang_code = {"hi": "hi-IN", "mr": "mr-IN", "en": "en-IN"}.get(lang_hint, "en-IN")
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
             resp = await client.post(
                 SARVAM_STT_URL,
                 headers={"api-subscription-key": cfg.sarvam_api_key},
                 files={"file": (filename or "audio.webm", audio_bytes, content_type or "audio/webm")},
-                data={"language_code": lang_code},
+                data={
+                    "language_code": lang_code,
+                    "model": "saaras:v4",
+                    "mode": "transcribe",
+                    "sample_rate": 16000,
+                },
             )
             resp.raise_for_status()
             data = resp.json()
