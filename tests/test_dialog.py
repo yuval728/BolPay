@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.dialog.models import TurnRequest
-from app.dialog.state_machine import process_turn, reset_sessions
+from app.dialog.state_machine import get_session, process_turn, reset_sessions
 from app.family.alerts import alert_store
 from app.mock import SAVED_PAYEES, add_trusted_payee
 
@@ -125,3 +125,65 @@ def test_two_way_family_resolve_and_trusted_payee() -> None:
         assert d_trusted["risk"]["level"] == "allow"
     finally:
         del SAVED_PAYEES[orig_len:]
+
+
+@pytest.mark.parametrize("cancel", ["Cancel", "please cancel payment", "stop", "ruko", "mat karo", "नको", "थांबा", "रद्द"])
+@pytest.mark.parametrize("stage", ["readback", "pressure", "second_confirm", "low_confidence", "handoff"])
+def test_explicit_cancel_clears_payment_at_every_stage(cancel: str, stage: str) -> None:
+    if stage in {"pressure", "second_confirm"}:
+        _turn("cancel", "Suresh ko 8000 bhejo")
+        if stage == "second_confirm":
+            _turn("cancel", "Nahi")
+    else:
+        _turn("cancel", "Ramesh ko 500 bhejo", confidence=0.45 if stage == "low_confidence" else 1.0)
+        if stage == "handoff":
+            _turn("cancel", "Haan")
+
+    result = _turn("cancel", cancel)
+    assert result["state"] == "CANCEL"
+    assert result["payment"]["status"] == "none"
+    session = get_session("cancel")
+    assert session.pending_payment is None
+    assert session.completed_payment is None
+    assert session.last_risk is None
+    assert session.ask == "none"
+    assert _turn("cancel", "yes")["payment"]["status"] == "none"
+
+
+@pytest.mark.parametrize("replacement", ["Send 900 to", "Pay Priya", "yes pay Priya", "yes Ramesh", "900", "What is my balance?", "hello"])
+@pytest.mark.parametrize("completed", [False, True])
+def test_incomplete_or_unrelated_request_cannot_confirm_previous_payment(replacement: str, completed: bool) -> None:
+    _turn("replace", "Ramesh ko 500 bhejo")
+    if completed:
+        _turn("replace", "yes")
+    result = _turn("replace", replacement)
+    assert result["payment"]["status"] == "none"
+    assert get_session("replace").completed_payment is None
+    assert _turn("replace", "yes")["payment"]["status"] == "none"
+
+
+@pytest.mark.parametrize("replacement,payee,amount", [
+    ("Ramesh ko 900 bhejo", "Ramesh", 900),
+    ("Send 900 to Priya", "Priya", 900),
+])
+def test_changed_payment_requires_new_readback_and_uses_new_details(replacement: str, payee: str, amount: int) -> None:
+    _turn("change", "Ramesh ko 500 bhejo")
+    old = _turn("change", "yes")["payment"]["simulated_receipt"]
+    readback = _turn("change", replacement)
+    assert readback["state"] == "READBACK"
+    assert readback["reply"]["ask"] == "confirm"
+    assert readback["payment"]["status"] == "none"
+    receipt = _turn("change", "yes")["payment"]["simulated_receipt"]
+    assert receipt["payee"] == payee
+    assert receipt["amount"] == amount
+    assert receipt["receipt_id"] != old["receipt_id"]
+
+
+def test_low_confidence_replacement_does_not_reuse_completed_receipt() -> None:
+    _turn("guess", "Ramesh ko 500 bhejo")
+    old = _turn("guess", "yes")["payment"]["simulated_receipt"]
+    assert _turn("guess", "Ramesh ko 900 bhejo", confidence=0.45)["state"] == "CLARIFY"
+    assert _turn("guess", "yes")["state"] == "READBACK"
+    receipt = _turn("guess", "yes")["payment"]["simulated_receipt"]
+    assert receipt["amount"] == 900
+    assert receipt["receipt_id"] != old["receipt_id"]

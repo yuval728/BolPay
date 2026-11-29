@@ -135,7 +135,7 @@ def test_turn_low_confidence_clarifies() -> None:
     assert resp.status_code == 200
     d = resp.json()
     assert d["state"] == "CLARIFY"
-    assert d["reply"]["ask"] == "confirm"
+    assert d["reply"]["ask"] == "clarify_confirm"
 
 
 def test_stt_503_when_key_missing() -> None:

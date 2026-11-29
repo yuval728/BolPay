@@ -177,7 +177,16 @@ def parse_utterance(text: str) -> dict[str, Any]:
         }
 
     if any(norm_low.startswith(w + " ") or norm_low == w for w in ("haan", "yes", "हो", "होय")):
-        if extract_amount(text) is None:
+        # A yes-prefixed correction still needs its own payment readback.
+        # Keep explanatory answers such as "Haan, koi phone par bol raha hai"
+        # as confirmations, but never discard a newly supplied recipient/bill.
+        has_recipient = _extract_unknown_payee(text) is not None or any(
+            _fuzzy_match_saved_payee(tok) is not None
+            for tok in re.findall(r"[\w\u0900-\u097F]+", text)
+        )
+        has_bill = any(kw in norm_low for kws in _BILL_KEYWORDS.values() for kw in kws)
+        has_payment_command = bool(re.search(r"\b(?:pay|send|transfer|bhejo|bhej)\b", norm_low))
+        if extract_amount(text) is None and not has_recipient and not has_bill and not has_payment_command:
             return {
                 "intent": "confirm",
                 "entities": {"payee": None, "payee_known": False, "amount": None, "bill_type": None},

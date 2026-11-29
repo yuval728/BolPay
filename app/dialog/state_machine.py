@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from app.dialog.models import (
@@ -42,6 +43,30 @@ def get_session(session_id: str) -> SessionState:
 
 def reset_sessions() -> None:
     _SESSIONS.clear()
+
+
+def _clear_payment(session: SessionState) -> None:
+    session.pending_payment = None
+    session.completed_payment = None
+    session.last_risk = None
+    session.ask = "none"
+
+
+def _cancel_response(session: SessionState, lang: str, language: str) -> TurnResponse:
+    _clear_payment(session)
+    session.state = "CANCEL"
+    text = (
+        "ठीक आहे, पेमेंट रद्द केले आहे."
+        if lang == "mr"
+        else "Okay, the payment has been cancelled."
+        if lang == "en"
+        else "Theek hai, payment cancel kar di gayi hai."
+    )
+    return TurnResponse(
+        intent="deny", entities=EntitiesModel(), language=language,
+        risk=RiskModel(), reply=ReplyModel(text=text, lang=lang, ask="none"),
+        state="CANCEL", payment=PaymentModel(),
+    )
 
 
 def _resolve_lang(detected: str, lang_hint: str) -> str:
@@ -115,11 +140,18 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
     lang = _resolve_lang(parsed["language"], req.lang_hint)
     session.language = lang
 
+    # Explicit stop commands cancel even while answering the phone-pressure
+    # question. A plain "no" there still means "no caller is pressuring me".
+    words = set(re.findall(r"[\w\u0900-\u097F]+", req.text.casefold()))
+    if words & {"cancel", "stop", "ruko", "नको", "थांबा", "रद्द"} or re.search(
+        r"\bmat\s+karo\b", req.text.casefold()
+    ):
+        return _cancel_response(session, lang, parsed["language"])
+
     # 1. Hard rule: never accept PIN or OTP digits by voice
     if parsed.get("pin_otp_detected"):
         session.state = "IDLE"
-        session.ask = "none"
-        session.pending_payment = None
+        _clear_payment(session)
         msg = (
             "हा नंबर कोणालाही सांगू नका."
             if lang == "mr"
@@ -146,6 +178,11 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
 
     intent = parsed["intent"]
     entities_dict = parsed["entities"]
+
+    # A new request (including an incomplete or unrecognized correction)
+    # invalidates the previous question and receipt before any early return.
+    if intent not in ("confirm", "deny"):
+        _clear_payment(session)
 
     # 2. Low confidence handling (< 0.6) -> ask CLARIFY ("Did you say '...'?")
     if req.confidence < 0.6 and intent not in ("confirm", "deny"):
@@ -177,7 +214,14 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
         )
 
     # 3. Handle follow-up responses (Yes / No) when awaiting confirmation or phone-pressure answer
-    if intent in ("confirm", "deny") and session.pending_payment is not None:
+    if (
+        intent in ("confirm", "deny")
+        and session.pending_payment is not None
+        and (
+            session.ask in {"clarify_confirm", "phone_pressure_question", "confirm", "second_confirm"}
+            or (session.state == "HANDOFF" and session.completed_payment is not None)
+        )
+    ):
         pending = session.pending_payment
 
         # 3a. Clarify confirmation -> transition into risk check + READBACK / WARN / BLOCK (never skip readback)
@@ -452,27 +496,7 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             )
 
         # User denied / cancelled
-        session.pending_payment = None
-        session.completed_payment = None
-        session.last_risk = None
-        session.state = "CANCEL"
-        session.ask = "none"
-        cancel_msg = (
-            "ठीक आहे, पेमेंट रद्द केले आहे."
-            if lang == "mr"
-            else "Okay, the payment has been cancelled."
-            if lang == "en"
-            else "Theek hai, payment cancel kar di gayi hai."
-        )
-        return TurnResponse(
-            intent="deny",
-            entities=EntitiesModel(),
-            language=parsed["language"],
-            risk=RiskModel(),
-            reply=ReplyModel(text=cancel_msg, lang=lang, ask="none"),
-            state="CANCEL",
-            payment=PaymentModel(),
-        )
+        return _cancel_response(session, lang, parsed["language"])
 
     # 4. Balance check
     if intent == "check_balance":

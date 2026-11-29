@@ -78,6 +78,12 @@ Response:
 ```
 Note: Session and confirmation state are authoritative on the backend per `session_id` (changing recipient/amount resets confirmation; repeated confirmations are idempotent), while `context.pending_payment` is also accepted for stateless testing.
 
+Confirmation/cancellation behavior:
+- Explicit stop commands (`cancel`, `stop`, `ruko`, `mat karo`, `नको`, `थांबा`, `रद्द`) clear pending payment, cached receipt, and risk state at every dialog stage, including the phone-pressure question.
+- At the phone-pressure question, a plain `no`/`nahi`/`नाही` answers the question and leads to second confirmation; it is distinct from an explicit cancellation.
+- Any new request, incomplete correction, or unrelated utterance invalidates the old pending payment and cached receipt. Changed complete details require a fresh readback; incomplete details require clarification and cannot be paid by answering yes.
+- A yes applies only to an active confirmation question. Repeated yes after an unchanged handoff returns the same prepared payment.
+
 ### Other endpoints
 - `GET /api/config`, `GET /api/mock`
 - `POST /api/payment/simulate` -> `{ "receipt": {...} }`
