@@ -201,6 +201,7 @@ export function useVoicePipeline({ config, onTranscript }: Options) {
       const rec = new Ctor(); recognition.current = rec;
       rec.lang = LANG[langHint]; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
       let transcript = "";
+      let confidence = 0.85;
       let finished = false;
       let silenceTimer: number | null = null;
       const finish = (stopRecognizer = false) => {
@@ -213,17 +214,20 @@ export function useVoicePipeline({ config, onTranscript }: Options) {
         if (recognition.current === rec) recognition.current = null;
         rec.onresult = null; rec.onerror = null; rec.onend = null;
         if (stopRecognizer) { try { rec.stop(); } catch { /* already stopped */ } }
-        if (transcript.trim()) deliver(transcript.trim(), 0.85);
+        if (transcript.trim()) deliver(transcript.trim(), confidence);
         else noSpeech();
       };
       rec.onresult = event => {
         // The Web Speech API may emit several interim/final results for one
         // utterance. Keep the current result list and submit only after silence.
-        transcript = Array.from(event.results)
+        const results = Array.from(event.results);
+        transcript = results
           .map(result => result[0]?.transcript.trim() ?? "")
           .filter(Boolean)
           .join(" ");
         if (!transcript) return;
+        const latestConfidence = results[results.length - 1]?.[0]?.confidence;
+        if (latestConfidence && latestConfidence > 0) confidence = latestConfidence;
         setVoiceStatus("Listening... Speak now");
         if (silenceTimer !== null) window.clearTimeout(silenceTimer);
         silenceTimer = window.setTimeout(() => finish(true), 1600);

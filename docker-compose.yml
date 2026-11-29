@@ -6,6 +6,7 @@ services:
     environment:
       PORT: "8080"
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_HTTP_PROXY: ${SARVAM_HTTP_PROXY:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       LLM_MODEL: ${LLM_MODEL:-}

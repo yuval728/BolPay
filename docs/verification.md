@@ -1,35 +1,35 @@
-# Verification — 29 November 2026
+# Verification - 29 November 2026
 
-Branch: `build/bol-pay-idea`. Changes are local until committed.
+Branch: `build/bol-pay-idea`. Local submission changes still need to be pushed to GitHub.
 
-## Passed
+## Passed in this readiness pass
 
-- Backend: 111 tests, including 40 risk dataset cases and payment authority, family-review, cancellation, recipient routing, amount validation, provider timeout/quota/response, and log redaction regressions.
-- Risk dataset: 24/24 warn/block cases caught; 0/16 false blocks; 0/16 false warnings. This small fixed dataset is not a real-world accuracy estimate.
-- Frontend: 17 automated DOM/hook tests covering browser transcripts, Sarvam recording/upload, permission denial, STT/TTS fallback, chunk playback, interrupted and late audio, callback updates, family review, API failure, silence, and desktop simulation.
-- React/TypeScript production build succeeds with Node 20.19.1 and Vite 7.3.8.
-- Patched frontend dependency lockfile installation reports zero audit vulnerabilities.
-- Real localhost server startup succeeds; `/` and `/family` each return HTTP 200.
-- Built frontend `/`, `/family`, API config/mock, and referenced JS/CSS assets return 200 through FastAPI HTTP tests.
-- Live Sarvam: synthesized and retranscribed a Hindi, Marathi, and English bill request successfully. See `provider_smoke_results.json`. These are synthetic-audio roundtrips, not actual-phone tests.
-- Local `.env` created with configured Sarvam credentials, ignored by Git; no credentials found in changed/new source files. Real UPI remains disabled.
+- Backend: 111 tests pass.
+- Frontend: 19 tests pass, including multi-result browser speech capture and detected-language follow-up recognition.
+- Frontend production build succeeds with Node 22 and Vite 7.3.8.
+- `npm ci` completed with zero reported dependency vulnerabilities.
+- `docker compose config --quiet` validates the Compose configuration.
+- Keyless local server returns `/` and `/api/config`; config reports browser speech, rule-based parsing, and no provider keys. `/api/mock` also responds.
+- Pitch deck generation succeeds. PDF text extraction finds seven pages, all required sections, and no unresolved citation or user-test placeholders.
+- Source tree contains more than 3,000 lines of application and frontend code, above the 300-line requirement.
 
-## Fixed behavior
+## Product and safety behavior
 
-- Non-null browser-supplied pending payment state returns 422.
-- Server-owned saved-recipient lookup replaces model-provided trust flags. LLM cannot turn unrelated speech into a confirmation or override details already parsed by rules.
-- Family review creates no payment. It returns a fresh readback; elder confirmation is required. Stale/incomplete requests cannot be revived; duplicate reviews do not create receipts.
-- UPI uses only the exact saved recipient's explicitly configured address and an explicit enable flag. The legacy demo VPA is never substituted. Unknown or unconfigured recipients stay simulated.
-- Frontend microphone transcripts reach the turn API; keyed input records encoded audio and calls Sarvam STT. Playback supports all returned chunks and cancels late audio/callbacks on interruption.
-- Sarvam payloads match the current documented REST contract; failures fall back without exposing provider errors or credentials.
-- Docker installs locked Python dependencies including structlog/dotenv; Compose passes optional settings without requiring a .env file.
-- Sensitive utterances/model outputs/entities and credentials are redacted from logs.
+- Keyless mode uses browser speech when supported, demo phrases, and on-screen Yes/No controls. Speech support depends on the browser and device.
+- Optional Sarvam requests use direct HTTPS by default; an explicit `SARVAM_HTTP_PROXY` can be configured when a real outbound proxy is required.
+- Optional LLM extraction falls back to deterministic parsing and risk rules.
+- Payment confirmation is server-owned; client-supplied pending payment state is rejected. A changed or cancelled request cannot reuse an old confirmation.
+- Family review does not create a receipt or payment handoff; the elder must confirm the fresh readback.
+- UPI handoff is disabled by default. Demo receipts are simulated, and bill retrieval/settlement are mocked.
+- Sensitive utterances, model output, entities, and provider credentials are redacted from logs.
 
-## Still unverified
+## Still outstanding
 
-- Live LLM: no LLM key configured. Gemini and OpenAI adapters are covered with HTTP mocks; no live inference is claimed.
-- Actual Android microphone, noisy speech, voice availability, UPI acceptance, and utility settlement: require the demo phone. Follow `phone_verification.md`.
-- Docker build/start: Docker is not installed on this machine. Teammate must run a fresh keyless image.
-- Visual browser smoke: browser automation host was unavailable and native Chrome automation timed out; no visual/browser-device verification is claimed.
+- Docker image build/start: Docker Desktop's engine is stopped on this machine. Compose syntax passes, but a container build could not be verified.
+- GitHub visibility: the repository URL returns 404 to an unauthenticated public API request; it is not confirmed publicly accessible. No GitHub CLI or authenticated GitHub session is available here to change visibility or push.
+- Demo video: a truthful under-three-minute recording plan is ready at `docs/video_shot_list.md`; the video still needs to be recorded and uploaded to YouTube.
+- Live hosting is optional and has not been configured.
+- Actual Android microphone behavior, accessibility with older adults, and UPI handoff need device testing. No user-study results are claimed.
+- No fresh Sarvam STT audio request was made in this readiness pass. The adapter has mocked contract coverage; a real recording should be verified after deployment if keys are used.
 
-The family screen remains a shared in-memory demo without authenticated households. Real bill fetching/settlement remains mocked. No real payment was initiated or authorized during these checks.
+Automated risk results are limited to the fixed 40-case dataset: 24/24 labelled risky cases were flagged and 0/16 legitimate cases were blocked. This is not a real-world accuracy estimate.

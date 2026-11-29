@@ -17,6 +17,8 @@ class Recognition {
   start = vi.fn(); stop = vi.fn();
   constructor() { Recognition.instances.push(this); }
   result(text: string) { this.onresult?.({ results: [[{ transcript: text, confidence: 0.9 }]] }); }
+  resultSegments(...texts: string[]) { this.onresult?.({ results: texts.map(transcript => [{ transcript, confidence: 0.9 }]) }); }
+  end() { this.onend?.(); }
 }
 class Player {
   static instances: Player[] = [];
@@ -68,6 +70,18 @@ describe("voice pipeline", () => {
     const { result } = renderHook(() => useVoicePipeline({ config: config(), onTranscript: callback }));
     await act(async () => { await result.current.startListening("en"); });
     act(() => Recognition.instances[0].result("Pay my electricity bill"));
+    expect(callback).not.toHaveBeenCalled();
+    act(() => Recognition.instances[0].end());
+    expect(callback).toHaveBeenCalledWith({ text: "Pay my electricity bill", confidence: 0.9, langHint: "en" });
+  });
+  it("collects speech segments and delivers one complete utterance", async () => {
+    const callback = vi.fn();
+    const { result } = renderHook(() => useVoicePipeline({ config: config(), onTranscript: callback }));
+    await act(async () => { await result.current.startListening("en"); });
+    act(() => Recognition.instances[0].resultSegments("Pay", "my", "electricity bill"));
+    expect(callback).not.toHaveBeenCalled();
+    act(() => Recognition.instances[0].end());
+    expect(callback).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledWith({ text: "Pay my electricity bill", confidence: 0.9, langHint: "en" });
   });
   it("records encoded audio and uploads it to Sarvam STT", async () => {
@@ -148,6 +162,7 @@ it("routes actual microphone transcripts from ElderPage to /api/turn", async () 
   await waitFor(() => expect(fetcher).toHaveBeenCalledWith("/api/config"));
   fireEvent.click(screen.getByRole("button", { name: /Tap to\s+Speak/i }));
   act(() => Recognition.instances[0].result("Pay my electricity bill"));
+  act(() => Recognition.instances[0].end());
   await waitFor(() => expect(fetcher.mock.calls.some(call => call[0] === "/api/turn")).toBe(true));
   const request = fetcher.mock.calls.find(call => call[0] === "/api/turn")!;
   expect(JSON.parse(request[1].body).text).toBe("Pay my electricity bill");
@@ -202,7 +217,7 @@ it("times out silent browser recognition instead of leaving the microphone activ
   const callback = vi.fn();
   const { result } = renderHook(() => useVoicePipeline({ config: config(), onTranscript: callback }));
   await act(async () => { await result.current.startListening("en"); });
-  act(() => vi.advanceTimersByTime(8000));
+  act(() => vi.advanceTimersByTime(30000));
   expect(result.current.listening).toBe(false);
   expect(callback).not.toHaveBeenCalled();
   expect(Recognition.instances[0].stop).toHaveBeenCalled();
@@ -214,7 +229,24 @@ it("does not lose a microphone callback after a React rerender", async () => {
   await act(async () => { await result.current.startListening("en"); });
   rerender({ cb: updated });
   act(() => Recognition.instances[0].result("Pay my electricity bill"));
+  act(() => Recognition.instances[0].end());
   expect(updated).toHaveBeenCalledTimes(1); expect(old).not.toHaveBeenCalled();
+});
+
+it("uses the detected language for spoken confirmation after auto-detection", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(ok({ ...reply, language: "en" })));
+  const { result } = renderHook(() => useVoiceTurn({
+    onTurn: vi.fn(), onLoading: vi.fn(), onTranscript: vi.fn(), onLatency: vi.fn(), onFamilyStatus: vi.fn(),
+  }));
+  const startListening = vi.fn();
+  result.current.startListeningRef.current = startListening;
+  let speakFinished: (() => void) | undefined;
+  const speak = vi.fn((_text: string, _lang: string, onEnd?: () => void) => { speakFinished = onEnd; });
+  await act(async () => { await result.current.sendTurn("Pay my electricity bill", 0.9, "auto", speak, true); });
+  act(() => speakFinished?.());
+  act(() => vi.advanceTimersByTime(300));
+  expect(startListening).toHaveBeenCalledWith("en");
 });
 
 it("uses a simulated receipt on desktop instead of presenting a UPI link", async () => {

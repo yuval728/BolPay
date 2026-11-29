@@ -111,7 +111,7 @@ async def transcribe_audio(audio_bytes: bytes, filename: str, content_type: str,
             return {
                 "text": data.get("transcript", ""),
                 "language": data.get("language_code", lang_hint),
-                "confidence": 0.9,
+                "confidence": data.get("confidence"),
                 "provider": "sarvam",
             }
     except HTTPException:

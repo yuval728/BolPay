@@ -1,15 +1,17 @@
-# Bolo Pay — Handoff
+# Bolo Pay - Handoff
 
-Updated 29 November 2026. Current branch: `build/bol-pay-idea`.
+Updated 29 November 2026. Branch: `build/bol-pay-idea`.
 
-The core React/FastAPI demo, voice integration, deterministic risk engine, confirmation/cancellation, family alerts, and safety fixes are implemented. See [verification.md](verification.md) for exact evidence, checks, and limitations.
+The React/FastAPI prototype includes a deterministic risk engine, server-owned confirmation/cancellation, family alerts, and keyless demo flows. See [verification.md](verification.md) for current checks and limits.
 
 ## Current verification
 
-- 111 backend tests pass; 40/40 fixed risk cases pass.
-- 17 frontend regression tests pass; production build passes.
-- Live Sarvam TTS → STT roundtrips pass for Hindi, Marathi, and English.
-- Live LLM, actual-phone voice/UPI, visual browser validation, and Docker startup remain unverified here.
+- 111 backend tests pass; 19 frontend tests pass.
+- Frontend production build passes.
+- Keyless runtime returns browser speech/rule modes and serves the mock data endpoint.
+- Compose configuration validates. Docker image build/start remains unverified because Docker Desktop's engine is stopped.
+- No fresh live Sarvam STT audio request or live LLM request was made in this readiness pass.
+- Public GitHub access, YouTube video upload, actual-phone voice/UPI, and user-study results remain outstanding.
 
 ## Run locally
 
@@ -21,20 +23,21 @@ npm ci
 npm test
 npm run build
 cd ..
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8080
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 
-Use Node 20.19+, 22 LTS, or 24+. .env is loaded locally without overriding process environment values. Do not commit it.
+Use Node 20.19+, 22 LTS, or 24+. `.env` is optional and must not be committed. Without a `.env` file, the app starts with keys absent and enables the browser/rule fallbacks.
 
-## Important API/safety changes
+## Important safety behavior
 
-- context.pending_payment must be null/absent; injected state returns 422.
-- Family review produces confirmation_turn, not a ready payment. Frontend renders the server readback and awaits elder confirmation. Old/cancelled requests cannot be revived.
-- ENABLE_REAL_UPI defaults false. PAYEE_VPAS_JSON maps exact saved IDs to verified VPAs. DEMO_UPI_VPA is deprecated and never used as a recipient fallback.
-- Real Android UPI handoff is not utility settlement verification. Desktop uses simulated receipts.
+- Client-supplied pending-payment state is rejected. The backend owns payment confirmation state.
+- Family review returns a fresh readback and never creates a payment. The elder must confirm it.
+- `ENABLE_REAL_UPI` defaults false. `PAYEE_VPAS_JSON` only maps exact saved IDs to configured recipients. `DEMO_UPI_VPA` is deprecated and never used as a recipient fallback.
+- A UPI link is an app handoff, not utility settlement verification. The desktop demo uses simulated receipts.
 
-## Next verification work
+## Submission items still requiring external action
 
-1. Configure LLM_API_KEY and the provider/model, then run the live provider smoke script.
-2. Teammate: fresh clone without .env, docker compose up --build, verify keyless demos; then test optional key passthrough.
-3. Run docs/phone_verification.md on the actual demo phone, log tester results, and finish video/deck evidence.
+1. Make the GitHub repository public and push the local submission commit.
+2. Start Docker Desktop and verify `docker compose up --build` from a clean checkout without `.env`.
+3. Record the plan in `video_shot_list.md` and upload the video as Public or Unlisted.
+4. Run supervised phone/user checks if claiming those results.

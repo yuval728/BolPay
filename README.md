@@ -7,14 +7,23 @@ Voice-first payment safety helper for elders. An elder says "pay X" in Hindi, Ma
 ## One-command start (no keys required)
 
 ```bash
-git clone <repo-url>
-cd bolo-pay
+git clone https://github.com/yuval728/BolPay.git
+cd BolPay
 docker compose up
 ```
 
 Open **http://localhost:8080** — the app is fully functional with no environment variables set.
 
 ---
+
+## Round 2 submission materials
+
+- Text-based pitch deck: [BoloPay_Pitch_Deck.pdf](BoloPay_Pitch_Deck.pdf)
+- Short demo recording plan: [docs/video_shot_list.md](docs/video_shot_list.md)
+- Current verification and known limits: [docs/verification.md](docs/verification.md)
+- Final external-action checklist: [docs/submission_readiness.md](docs/submission_readiness.md)
+
+The video still needs to be recorded from the working app and uploaded to YouTube as Public or Unlisted.
 
 ## Demo mode (no mic, no keys)
 

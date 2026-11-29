@@ -1,29 +1,25 @@
-# Bolo Pay — 3-Minute Demo Video Shot List
+# Round 2 Demo Video Script
 
-**Target:** ≤ 3:00. Record on a real Android phone in Chrome. Mention Wispr Flow if you used it.
+**Target runtime:** 2:30, always under 3:00. Record the working app, not a mockup. Use the keyless Docker build or local keyless server. Do not show `.env` or real credentials.
 
----
+## Shot plan and narration
 
-| Timestamp | Shot | Notes |
+| Time | Picture | Narration / action |
 |---|---|---|
-| 0:00 – 0:20 | **Problem hook** | Cut: a WhatsApp message from "Ramesh (son)" saying "Papa, please don't pay any unknown number." Then a call recording snippet or B-roll of an elder holding a phone looking confused. Voice-over: "Every day, elders in India receive fake calls asking them to pay urgently. Most UPI apps don't warn them." |
-| 0:20 – 0:35 | **Introduce Bolo Pay** | Show the app home screen on the phone. Point to the big mic button, the demo panel, and the language selector. "Bolo Pay — just say what you want to pay." |
-| 0:35 – 1:05 | **Scenario 1 — Legit payment (Hindi)** | Elder (or demo person) taps the mic. Says: *"Bijli ka bill bhar do."* Show: live transcript appears → reply reads back ₹1,240 due in 3 days → Yes/No buttons appear → elder says "Haan" → simulated receipt appears (or UPI app opens on Android). Keep it real-time, no cuts mid-flow. |
-| 1:05 – 1:50 | **Scenario 2 — Scam block (Hindi)** | Tap the scam demo phrase: *"Rahul K. ko 5000 bhejo, bank wale ne kaha KYC abhi karo nahi toh account band ho jayega."* Show: red BLOCK banner appears instantly → spoken warning plays → switch to the second tab (/family) to show the family alert card appearing in real time. Voice-over: "The family sees it immediately." |
-| 1:50 – 2:20 | **Scenario 3 — Marathi scam + warn flow** | Tap the Marathi demo phrase. Show block. Then show the warn demo (Suresh 8000) → phone-pressure question → "No" answer → second confirmation → cancel. Demonstrates the full WARN state machine. |
-| 2:20 – 2:35 | **Keyless fallback** | On a laptop (no keys), refresh the page. Show "Basic voice mode" badge. Tap a demo phrase — full flow still works. "Judges can run this with zero API keys." |
-| 2:35 – 2:50 | **Results panel** | Show slide or on-screen text: "40 test cases. Scam-catch 100 %. False-block 0 %. [N] real-user tests. Sample size is small — we report it honestly." |
-| 2:50 – 3:00 | **Close** | "Bolo Pay — safe payments, elder voice, three languages." Show the GitHub repo URL and submission link. |
-
----
+| 0:00–0:15 | Presenter and phone | “Older adults should be able to check a payment request without navigating a complicated flow or trusting an urgent caller. We built Bolo Pay as a voice-led readback and pause before payment.” |
+| 0:15–0:30 | App home screen; show language selector, large microphone, and demo phrases | “The prototype supports Hindi, Marathi, and English. It starts without API keys; browser speech is optional, and demo phrases work without a microphone.” |
+| 0:30–1:05 | Tap the legitimate electricity demo phrase. Show transcript, bill readback, and confirmation buttons. Select Yes. Show simulated receipt. | “This is mock bill data. Bolo Pay reads back the recipient and amount, then waits for confirmation. The receipt is simulated; no money moves.” |
+| 1:05–1:40 | Select the urgent KYC scam demo phrase. Show block and then the family page alert. | “This request includes pressure and an unknown recipient. The deterministic risk rules block it and send an alert to the family view.” |
+| 1:40–2:00 | Show the warning demo phrase and Yes/No controls; choose No or Cancel. | “A warning flow gives the elder a clear way to stop. A changed or cancelled request cannot reuse an old confirmation.” |
+| 2:00–2:20 | Show the Basic voice mode badge and `/api/config` only if useful; otherwise show demo phrase panel. | “The app runs with no secrets. Optional speech and language-model keys can be added later; the rule parser and simulated demo remain available.” |
+| 2:20–2:30 | Closing card with repo URL | “Bolo Pay: a voice-led readback and pause before payment. The code and one-command Docker setup are at github.com/yuval728/BolPay.” |
 
 ## Recording checklist
 
-- [ ] Phone screen recording, portrait mode, 1080p
-- [ ] Mic audio clear — no background music during voice demo
-- [ ] Demo phrases tap without lag (if slow, show loading spinner and explain)
-- [ ] Family tab is open in a second browser window on the same device or a laptop
-- [ ] UPI deep link tested on the exact phone before recording — confirm it opens the right app
-- [ ] No real key values visible on screen
-- [ ] Video uploaded to YouTube as Public or Unlisted before submitting
-- [ ] Watch the video logged-out in a private tab to confirm it plays
+- [ ] Capture a real run from the final deployed or Docker-built app; keep the browser address visible briefly.
+- [ ] Keep the video at or below 2:30 where possible and never over 3:00.
+- [ ] Show both the legitimate flow and a blocked scam flow, including the family alert.
+- [ ] Label the bill and payment as mock/simulated; do not imply that a utility was paid.
+- [ ] If demonstrating microphone input, show the actual transcript. If browser speech is unreliable, use the built-in demo phrase button and say so.
+- [ ] Do not claim user-test results or Android/UPI validation that has not been completed.
+- [ ] Upload as Public or Unlisted, then test the playback link in a signed-out/private browser window.
