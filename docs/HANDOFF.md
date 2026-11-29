@@ -9,7 +9,7 @@ The React/FastAPI prototype includes a deterministic risk engine, server-owned c
 - 111 backend tests pass; 19 frontend tests pass.
 - Frontend production build passes.
 - Keyless runtime returns browser speech/rule modes and serves the mock data endpoint.
-- Compose configuration validates. Docker image build/start remains unverified because Docker Desktop's engine is stopped.
+- GitHub Actions successfully builds and starts the Docker Compose app without keys and verifies `/`, `/family`, and keyless `/api/config` ([run](https://github.com/yuval728/BolPay/actions/runs/46271552270)).
 - No fresh live Sarvam STT audio request or live LLM request was made in this readiness pass.
 - The public GitHub repository and default branch are updated. YouTube video upload, actual-phone voice/UPI, and user-study results remain outstanding.
 
@@ -37,6 +37,5 @@ Use Node 20.19+, 22 LTS, or 24+. `.env` is optional and must not be committed. W
 
 ## Submission items still requiring external action
 
-1. Start Docker Desktop and verify `docker compose up --build` from a clean checkout without `.env`.
-2. Record the plan in `video_shot_list.md` and upload the video as Public or Unlisted.
-3. Run supervised phone/user checks if claiming those results.
+1. Record the plan in `video_shot_list.md` and upload the video as Public or Unlisted.
+2. Run supervised phone/user checks if claiming those results.
