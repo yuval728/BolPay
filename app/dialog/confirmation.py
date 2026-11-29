@@ -12,6 +12,7 @@ from app.dialog.models import (
 from app.dialog.prompts import (
     clarify_confirm_guess,
     clarify_missing,
+    handoff_text,
     readback_text,
     second_confirm_text,
 )
@@ -252,11 +253,11 @@ def handle_standard_confirm(
             language=parsed["language"],
             risk=RiskModel(**risk),
             reply=ReplyModel(
-                text=readback_text(
+                text=handoff_text(
                     pending.get("payee") or "Payee",
                     pending.get("amount") or 0,
-                    lang,
                     pay_info["mode"],
+                    lang,
                 ),
                 lang=lang,
                 ask="none",
@@ -284,7 +285,7 @@ def handle_standard_confirm(
         language=parsed["language"],
         risk=RiskModel(**risk),
         reply=ReplyModel(
-            text=readback_text(payee, amount, lang, pay_info["mode"]),
+            text=handoff_text(payee, amount, pay_info["mode"], lang),
             lang=lang,
             ask="none",
         ),
