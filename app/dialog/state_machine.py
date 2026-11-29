@@ -36,7 +36,7 @@ from app.dialog.models import (
 from app.dialog.payment_handler import handle_payment_request
 from app.dialog.prompts import clarify_confirm_guess, pin_otp_warning
 from app.dialog.resolution import resolve_lang
-from app.dialog.risk_handler import evaluate_and_score
+from app.dialog.risk_handler import evaluate_and_score, build_block_response
 from app.dialog.session import (
     SessionState,
     clear_payment,
@@ -45,6 +45,7 @@ from app.dialog.session import (
 )
 from app.logging import dialog_logger
 from app.nlu.parser import parse_utterance
+from app.mock import find_saved_payee
 
 dialog_state_logger = structlog.get_logger("bolo_pay.dialog.state")
 
@@ -54,6 +55,11 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
     start_time = time.monotonic()
     session = get_session(req.session_id)
     parsed = llm_parsed or parse_utterance(req.text)
+    parsed = {**parsed, "entities": dict(parsed["entities"])}
+    saved = find_saved_payee(parsed["entities"].get("payee"))
+    parsed["entities"]["payee_known"] = saved is not None
+    if saved:
+        parsed["entities"]["payee"] = saved["display_name"]
     lang = resolve_lang(parsed["language"], req.lang_hint)
     session.language = lang
 
@@ -101,13 +107,6 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             payment=PaymentModel(status="blocked", mode="none"),
         )
 
-    # Sync stateless context.pending_payment if provided and session has none.
-    if req.context and req.context.pending_payment and session.pending_payment is None:
-        session.pending_payment = dict(req.context.pending_payment)
-        if session.state == "IDLE":
-            session.state = "WARN_SPEAK"
-            session.ask = "phone_pressure_question"
-
     intent = parsed["intent"]
     entities_dict = parsed["entities"]
 
@@ -146,6 +145,15 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             ),
             state="CLARIFY",
             payment=PaymentModel(),
+        )
+
+    # An uncertain yes/no must not authorize a payment or assert phone pressure.
+    if req.confidence < 0.6 and intent in ("confirm", "deny"):
+        return TurnResponse(
+            intent="unknown", entities=EntitiesModel(), language=parsed["language"],
+            risk=RiskModel(**(session.last_risk or {})),
+            reply=ReplyModel(text=clarify_confirm_guess(req.text, lang), lang=lang, ask=session.ask),
+            state=session.state, payment=PaymentModel(),
         )
 
     # Follow-up responses (Yes / No) when awaiting confirmation or phone-pressure answer.
@@ -230,6 +238,19 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             risk_score=response.risk.score,
         )
         return response
+
+    # Scam advice can lack a payment verb/amount (e.g. an OTP request).
+    # Do not let parser uncertainty suppress deterministic scam signals.
+    risk = evaluate_and_score(req.text, entities_dict.get("payee"), entities_dict.get("payee_known", False), entities_dict.get("amount"), lang)
+    if risk["level"] == "block":
+        session.last_risk = risk
+        return build_block_response(intent=intent, entities=EntitiesModel(**entities_dict),
+            language=lang, risk=risk, session_id=req.session_id, session=session, original_text=req.text)
+    if risk["level"] == "warn":
+        session.state = "WARN_SPEAK"
+        return TurnResponse(intent="unknown", entities=EntitiesModel(**entities_dict), language=lang,
+            risk=RiskModel(**risk), reply=ReplyModel(text=risk["reason_text"], lang=lang),
+            state="WARN_SPEAK", payment=PaymentModel())
 
     # 7. Unknown fallback
     dialog_state_logger.info(

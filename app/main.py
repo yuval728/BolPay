@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.config import get_public_config
 from app.dialog.models import TurnRequest, TurnResponse
@@ -36,7 +36,7 @@ async def _http_exception_handler(_request: Request, exc: HTTPException) -> JSON
 
 class SimulatePaymentRequest(BaseModel):
     payee: str
-    amount: int
+    amount: int = Field(gt=0, strict=True)
     bill_type: str | None = None
 
 
@@ -153,7 +153,10 @@ async def api_family_resolve_alert(alert_id: str, req: ResolveAlertRequest) -> d
         decision=req.decision,
     )
     try:
-        updated = alert_store.resolve_alert(alert_id, req.decision)
+        try:
+            updated = alert_store.resolve_alert(alert_id, req.decision)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail={"error": "stale_or_incomplete_payment"}) from exc
         if not updated:
             main_logger.warning(
                 "family_resolve_alert_not_found",
@@ -223,7 +226,7 @@ async def api_stt(
     """Keyed Sarvam STT proxy; returns 503 key_not_set when unkeyed."""
     start_time = time.monotonic()
     client_ip = request.client.host if request.client else "local"
-    audio_bytes = await file.read()
+    audio_bytes = await file.read(5 * 1024 * 1024 + 1)
     main_logger.info(
         "api_stt_entry",
         client_ip=client_ip,

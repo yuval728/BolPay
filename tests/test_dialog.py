@@ -115,7 +115,10 @@ def test_two_way_family_resolve_and_trusted_payee() -> None:
     resolved = alert_store.resolve_alert(alert_id, "approve")
     assert resolved is not None
     assert resolved["status"] == "approved_by_family"
-    assert resolved["payment"]["status"] == "ready"
+    assert resolved["payment"] is None
+    assert resolved["confirmation_turn"]["reply"]["ask"] == "confirm"
+    confirmed = _turn("f1", "yes")
+    assert confirmed["payment"]["status"] == "ready"
 
     orig_len = len(SAVED_PAYEES)
     try:

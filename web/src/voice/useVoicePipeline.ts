@@ -2,264 +2,247 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicConfig } from "../types";
 
 export type LangHint = "auto" | "hi" | "mr" | "en";
-
-interface VoiceResult {
-  text: string;
-  confidence: number;
-  langHint: LangHint;
+export interface VoiceResult { text: string; confidence: number; langHint: LangHint }
+interface Options { config: PublicConfig | null; onTranscript: (result: VoiceResult) => void }
+interface Recognition {
+  lang: string; interimResults: boolean; maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string; confidence: number }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null; onend: (() => void) | null;
+  start(): void; stop(): void;
 }
+const LANG = { auto: "hi-IN", hi: "hi-IN", mr: "mr-IN", en: "en-IN" };
+const cache = new Map<string, string[]>();
 
-interface UseVoiceOptions {
-  config: PublicConfig | null;
-  onTranscript: (res: VoiceResult) => void;
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-interface SpeechRecognitionEventLike {
-  results: ArrayLike<ArrayLike<{ transcript: string; confidence: number }>>;
-}
-
-const SPEECH_LANG_MAP: Record<LangHint, string> = {
-  auto: "hi-IN",
-  hi: "hi-IN",
-  mr: "mr-IN",
-  en: "en-IN",
-};
-
-const TTS_LOCAL_CACHE = new Map<string, string>();
-
-export function useVoicePipeline({ config, onTranscript }: UseVoiceOptions) {
+export function useVoicePipeline({ config, onTranscript }: Options) {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [voiceStatus, setVoiceStatus] = useState<string>("");
-  const [silenceRetries, setSilenceRetries] = useState(0);
+  const [voiceStatus, setVoiceStatus] = useState("");
   const [showBigFallbackButtons, setShowBigFallbackButtons] = useState(false);
-  const [basicVoiceFallback, setBasicVoiceFallback] = useState(false);
+  const [sttFallback, setSttFallback] = useState(false);
+  const [ttsFallback, setTtsFallback] = useState(false);
+  const callback = useRef(onTranscript); callback.current = onTranscript;
+  const outputVersion = useRef(0);
+  const inputVersion = useRef(0);
+  const outputRequest = useRef<AbortController | null>(null);
+  const inputRequest = useRef<AbortController | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const recognition = useRef<Recognition | null>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const audioContext = useRef<AudioContext | null>(null);
+  const timer = useRef<number | null>(null);
+  const meter = useRef<number | null>(null);
+  const active = useRef(false);
+  const retries = useRef(0);
 
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const silenceTimerRef = useRef<number | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const clearCapture = useCallback(() => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    if (meter.current !== null) window.clearInterval(meter.current);
+    timer.current = null; meter.current = null;
+    stream.current?.getTracks().forEach(track => track.stop()); stream.current = null;
+    if (audioContext.current) void audioContext.current.close().catch(() => {});
+    audioContext.current = null;
+  }, []);
+
+  const stopListening = useCallback(() => {
+    ++inputVersion.current; active.current = false;
+    inputRequest.current?.abort();
+    if (recognition.current) {
+      recognition.current.onresult = null; recognition.current.onerror = null; recognition.current.onend = null;
+      recognition.current.stop(); recognition.current = null;
+    }
+    if (recorder.current) {
+      recorder.current.onstop = null;
+      if (recorder.current.state !== "inactive") recorder.current.stop();
+      recorder.current = null;
+    }
+    clearCapture(); setListening(false);
+  }, [clearCapture]);
 
   const stopSpeechOutput = useCallback(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+    ++outputVersion.current; outputRequest.current?.abort();
+    if (audio.current) {
+      audio.current.onended = null; audio.current.onerror = null;
+      audio.current.pause(); audio.current = null;
     }
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    setSpeaking(false);
+    window.speechSynthesis?.cancel(); setSpeaking(false);
   }, []);
 
-  const speakBrowser = useCallback((text: string, lang: string, onEnd?: () => void) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      onEnd?.();
+  const speak = useCallback(async (text: string, lang: string, onEnd?: () => void) => {
+    stopSpeechOutput();
+    const version = outputVersion.current;
+    let completed = false;
+    const current = () => version === outputVersion.current;
+    const finish = () => {
+      if (!current() || completed) return;
+      completed = true; setSpeaking(false); onEnd?.();
+    };
+    const browser = () => {
+      if (!current()) return;
+      if (!window.speechSynthesis || !text) { finish(); return; }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = lang === "mr" ? "mr-IN" : lang === "en" ? "en-IN" : "hi-IN";
+      const voice = window.speechSynthesis.getVoices().find(v => v.lang.startsWith(utter.lang.slice(0, 2)));
+      if (voice) utter.voice = voice;
+      utter.rate = 0.95; utter.onend = finish; utter.onerror = finish;
+      setSpeaking(true); window.speechSynthesis.speak(utter);
+    };
+    if (config?.keys.sarvam && !ttsFallback) {
+      try {
+        const key = `${lang}:${text}`;
+        let audios = cache.get(key);
+        if (!audios) {
+          const controller = new AbortController(); outputRequest.current = controller;
+          const response = await fetch("/api/tts", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, lang }), signal: controller.signal,
+          });
+          if (!response.ok) throw new Error("TTS unavailable");
+          const data = await response.json();
+          audios = data.audios ?? (data.audio_base64 ? [data.audio_base64] : []);
+          if (!audios?.length) throw new Error("Empty audio");
+          if (cache.size >= 128) cache.clear();
+          cache.set(key, audios);
+        }
+        if (!current()) return;
+        let index = 0;
+        let failed = false;
+        const fallback = () => {
+          if (failed || !current()) return;
+          failed = true; setTtsFallback(true); browser();
+        };
+        const playNext = () => {
+          if (!current() || failed) return;
+          if (index >= audios!.length) { finish(); return; }
+          const player = new Audio(`data:audio/wav;base64,${audios![index++]}`);
+          audio.current = player; setSpeaking(true);
+          player.onended = playNext; player.onerror = fallback;
+          void player.play().catch(fallback);
+        };
+        playNext(); return;
+      } catch {
+        if (!current()) return;
+        setTtsFallback(true);
+      }
+    }
+    browser();
+  }, [config?.keys.sarvam, stopSpeechOutput, ttsFallback]);
+
+  const startListening = useCallback(async (langHint: LangHint) => {
+    stopSpeechOutput();
+    if (active.current) {
+      // A second tap submits an encoded recording; browser recognition stops.
+      if (recorder.current?.state === "recording") recorder.current.stop();
+      else stopListening();
       return;
     }
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    const targetCode = lang === "mr" ? "mr-IN" : lang === "en" ? "en-IN" : "hi-IN";
-    utter.lang = targetCode;
-    const voices = window.speechSynthesis.getVoices();
-    const match = voices.find((v) => v.lang.toLowerCase().startsWith(targetCode.slice(0, 2).toLowerCase()));
-    if (match) utter.voice = match;
-    utter.rate = 0.95;
-    setSpeaking(true);
-    utter.onend = () => {
-      setSpeaking(false);
-      onEnd?.();
+    stopListening(); active.current = true;
+    const version = inputVersion.current;
+    const current = () => version === inputVersion.current;
+    const deliver = (text: string, confidence: number) => {
+      if (!current()) return;
+      active.current = false; setListening(false); clearCapture();
+      retries.current = 0; setVoiceStatus("");
+      callback.current({ text, confidence, langHint });
     };
-    utter.onerror = () => {
-      setSpeaking(false);
-      onEnd?.();
+    const noSpeech = () => {
+      if (!current()) return;
+      active.current = false; setListening(false); clearCapture();
+      retries.current++;
+      setVoiceStatus("No speech heard. Tap the microphone to try again.");
+      if (retries.current >= 2) setShowBigFallbackButtons(true);
     };
-    window.speechSynthesis.speak(utter);
-  }, []);
-
-  const speak = useCallback(
-    async (text: string, lang: string, onEnd?: () => void) => {
-      if (!text) {
-        onEnd?.();
-        return;
+    const browser = () => {
+      if (!current()) return;
+      const win = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+      const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+      if (!Ctor) {
+        active.current = false; setListening(false); setShowBigFallbackButtons(true);
+        setVoiceStatus("Speech recognition is unavailable. Use demo phrases or Yes/No buttons."); return;
       }
-      stopSpeechOutput();
-
-      const playBase64 = async (b64: string) => {
-        const audio = new Audio(`data:audio/wav;base64,${b64}`);
-        audioRef.current = audio;
-        setSpeaking(true);
-        audio.onended = () => {
-          setSpeaking(false);
-          onEnd?.();
-        };
-        audio.onerror = () => {
-          setSpeaking(false);
-          speakBrowser(text, lang, onEnd);
-        };
-        try {
-          await audio.play();
-        } catch {
-          setSpeaking(false);
-          speakBrowser(text, lang, onEnd);
-        }
-      };
-
-      const useSarvam = Boolean(config?.keys.sarvam) && !basicVoiceFallback;
-      if (useSarvam) {
-        const cacheKey = `${lang}:${text}`;
-        const cached = TTS_LOCAL_CACHE.get(cacheKey);
-        if (cached) {
-          await playBase64(cached);
-          return;
-        }
-        try {
-          const res = await fetch("/api/tts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, lang }),
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.audio_base64) {
-              TTS_LOCAL_CACHE.set(cacheKey, data.audio_base64);
-              await playBase64(data.audio_base64);
-              return;
-            }
-          } else {
-            setBasicVoiceFallback(true);
-          }
-        } catch {
-          setBasicVoiceFallback(true);
-        }
-      }
-      speakBrowser(text, lang, onEnd);
-    },
-    [basicVoiceFallback, config?.keys.sarvam, speakBrowser, stopSpeechOutput]
-  );
-
-  const clearSilenceTimer = useCallback(() => {
-    if (silenceTimerRef.current !== null) {
-      window.clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
-    }
-  }, []);
-
-  const startListening = useCallback(
-    (langHint: LangHint) => {
-      stopSpeechOutput();
-      clearSilenceTimer();
-
-      const win = window as unknown as {
-        SpeechRecognition?: new () => SpeechRecognitionInstance;
-        webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-      };
-      const RecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-
-      if (!RecognitionCtor) {
-        setVoiceStatus("Browser speech is not supported here. Use the demo phrases or Yes/No buttons below.");
-        setShowBigFallbackButtons(true);
-        return;
-      }
-
-      if (listening && recognitionRef.current) {
-        recognitionRef.current.stop();
-        setListening(false);
-        return;
-      }
-
-      const rec = new RecognitionCtor();
-      rec.lang = SPEECH_LANG_MAP[langHint];
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      recognitionRef.current = rec;
-
-      let gotResult = false;
-      setListening(true);
-      setVoiceStatus("Listening... Speak now");
-
-      silenceTimerRef.current = window.setTimeout(() => {
-        if (!gotResult) {
-          rec.stop();
-          setListening(false);
-          const nextRetries = silenceRetries + 1;
-          setSilenceRetries(nextRetries);
-          const msg = "Mujhe awaaz nahi aayi, dobara boliye.";
-          setVoiceStatus(msg);
-          speak(msg, langHint === "auto" ? "hi" : langHint);
-          if (nextRetries >= 2) {
-            setShowBigFallbackButtons(true);
-          }
-        }
-      }, 8000);
-
-      rec.onresult = (event) => {
-        gotResult = true;
-        clearSilenceTimer();
-        setSilenceRetries(0);
-        setListening(false);
-        setVoiceStatus("");
+      const rec = new Ctor(); recognition.current = rec;
+      rec.lang = LANG[langHint]; rec.interimResults = false; rec.maxAlternatives = 1;
+      rec.onresult = event => {
         const first = event.results[0]?.[0];
-        if (first) {
-          onTranscript({
-            text: first.transcript,
-            confidence: typeof first.confidence === "number" && first.confidence > 0 ? first.confidence : 0.85,
-            langHint,
-          });
-        }
+        if (first?.transcript.trim()) deliver(first.transcript, first.confidence > 0 ? first.confidence : 0.85);
       };
-
-      rec.onerror = (event) => {
-        clearSilenceTimer();
-        setListening(false);
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          setVoiceStatus("Microphone permission denied. Please use the demo phrases or Yes/No buttons below.");
-          setShowBigFallbackButtons(true);
-        } else {
-          setVoiceStatus("Could not hear clearly. Try again or tap a demo phrase below.");
-        }
+      rec.onerror = event => {
+        if (!current()) return;
+        noSpeech();
+        setVoiceStatus(event.error === "not-allowed" ? "Microphone permission denied. Use demo phrases." : "Could not hear clearly. Please try again.");
       };
-
-      rec.onend = () => {
-        clearSilenceTimer();
-        setListening(false);
-      };
-
-      try {
-        rec.start();
-      } catch {
-        clearSilenceTimer();
-        setListening(false);
-        setVoiceStatus("Could not start microphone. Use the demo phrases below.");
-      }
-    },
-    [clearSilenceTimer, listening, onTranscript, silenceRetries, speak, stopSpeechOutput]
-  );
-
-  useEffect(() => {
-    return () => {
-      clearSilenceTimer();
-      stopSpeechOutput();
+      rec.onend = () => { if (current()) { active.current = false; setListening(false); clearCapture(); } };
+      timer.current = window.setTimeout(() => { rec.stop(); noSpeech(); }, 8000);
+      setListening(true); setVoiceStatus("Listening... Speak now");
+      try { rec.start(); } catch { noSpeech(); }
     };
-  }, [clearSilenceTimer, stopSpeechOutput]);
+    if (!config?.keys.sarvam || sttFallback) { browser(); return; }
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error("Recording unavailable");
+      const media = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!current()) { media.getTracks().forEach(track => track.stop()); return; }
+      stream.current = media;
+      const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find(type => MediaRecorder.isTypeSupported(type));
+      const rec = new MediaRecorder(media, mime ? { mimeType: mime } : undefined); recorder.current = rec;
+      const chunks: Blob[] = [];
+      rec.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      rec.onerror = () => { if (current()) {
+        rec.onstop = null;
+        if (rec.state !== "inactive") rec.stop();
+        recorder.current = null; clearCapture(); setSttFallback(true); browser();
+      } };
+      rec.onstop = async () => {
+        clearCapture(); recorder.current = null;
+        if (!current()) return;
+        active.current = false; setListening(false); setVoiceStatus("Understanding...");
+        const controller = new AbortController(); inputRequest.current = controller;
+        const timeout = window.setTimeout(() => controller.abort(), 15000);
+        try {
+          const type = rec.mimeType || mime || "audio/webm";
+          const form = new FormData();
+          form.append("file", new Blob(chunks, { type }), type.includes("mp4") ? "speech.m4a" : "speech.webm");
+          form.append("lang_hint", langHint);
+          const response = await fetch("/api/stt", { method: "POST", body: form, signal: controller.signal });
+          if (!response.ok) throw new Error("STT unavailable");
+          const data = await response.json();
+          if (!data.text?.trim()) { noSpeech(); return; }
+          deliver(data.text, typeof data.confidence === "number" ? data.confidence : 0.85);
+        } catch {
+          if (!current()) return;
+          setSttFallback(true); active.current = true;
+          setVoiceStatus("Basic voice mode. Please repeat your request."); browser();
+        } finally { window.clearTimeout(timeout); }
+      };
+      rec.start(); setListening(true); setVoiceStatus("Listening... Tap again when finished");
+      // Stop after speech followed by silence. Always bound recording duration.
+      timer.current = window.setTimeout(() => { if (rec.state === "recording") rec.stop(); }, 20000);
+      if (typeof AudioContext !== "undefined") {
+        const ctx = new AudioContext(); audioContext.current = ctx;
+        const analyser = ctx.createAnalyser(); ctx.createMediaStreamSource(media).connect(analyser);
+        const samples = new Uint8Array(analyser.fftSize);
+        let heard = false; let lastSpeech = Date.now(); const started = Date.now();
+        meter.current = window.setInterval(() => {
+          analyser.getByteTimeDomainData(samples);
+          const rms = Math.sqrt(samples.reduce((sum, value) => sum + ((value - 128) / 128) ** 2, 0) / samples.length);
+          if (rms > 0.02) { heard = true; lastSpeech = Date.now(); }
+          if ((heard && Date.now() - lastSpeech > 1200) || (!heard && Date.now() - started > 8000)) {
+            if (!heard) { rec.onstop = null; rec.stop(); noSpeech(); }
+            else if (rec.state === "recording") rec.stop();
+          }
+        }, 100);
+      }
+    } catch (error) {
+      if (!current()) return;
+      clearCapture();
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        active.current = false; setListening(false); setShowBigFallbackButtons(true);
+        setVoiceStatus("Microphone permission denied. Use demo phrases."); return;
+      }
+      setSttFallback(true); browser();
+    }
+  }, [clearCapture, config?.keys.sarvam, stopListening, stopSpeechOutput, sttFallback]);
 
-  return {
-    listening,
-    speaking,
-    voiceStatus,
-    showBigFallbackButtons,
-    basicVoiceFallback,
-    startListening,
-    speak,
-    stopSpeechOutput,
-  };
+  useEffect(() => () => { stopListening(); stopSpeechOutput(); }, [stopListening, stopSpeechOutput]);
+  return { listening, speaking, voiceStatus, showBigFallbackButtons,
+    basicVoiceFallback: sttFallback || ttsFallback, startListening, stopListening, speak, stopSpeechOutput };
 }

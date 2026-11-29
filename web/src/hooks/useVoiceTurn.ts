@@ -1,8 +1,9 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { TurnResponse } from "../types";
 import type { LangHint } from "../voice/useVoicePipeline";
 
 interface UseVoiceTurnOptions {
+  onError?: (message: string | null) => void;
   onTurn: (turn: TurnResponse | null) => void;
   onTranscript: (text: string, confidence: number) => void;
   onLatency: (ms: number) => void;
@@ -12,6 +13,7 @@ interface UseVoiceTurnOptions {
 
 export function useVoiceTurn({
   onTurn,
+  onError,
   onTranscript,
   onLatency,
   onLoading,
@@ -19,6 +21,8 @@ export function useVoiceTurn({
 }: UseVoiceTurnOptions) {
   const sessionIdRef = useRef<string>(`sess-${Math.random().toString(36).slice(2, 10)}`);
   const autoListenTimerRef = useRef<number | null>(null);
+  const requestVersion = useRef(0);
+  const busy = useRef(false);
   const lastInputWasVoiceRef = useRef<boolean>(false);
 
   const speakRef = useRef<(t: string, l: string, onEnd?: () => void) => void>(() => {});
@@ -32,6 +36,10 @@ export function useVoiceTurn({
       speakReply: (t: string, l: string, onEnd?: () => void) => void,
       fromVoice = false,
     ) => {
+      if (busy.current) return;
+      busy.current = true;
+      const version = ++requestVersion.current;
+      onError?.(null);
       if (autoListenTimerRef.current !== null) {
         window.clearTimeout(autoListenTimerRef.current);
         autoListenTimerRef.current = null;
@@ -52,7 +60,18 @@ export function useVoiceTurn({
             confidence: conf,
           }),
         });
+        if (!res.ok) throw new Error("Could not process your request. Please try again.");
         const data: TurnResponse = await res.json();
+        if (data.payment.upi_link && !/Android/i.test(navigator.userAgent)) {
+          const simulated = await fetch("/api/payment/simulate", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ payee: data.entities.payee, amount: data.entities.amount, bill_type: data.entities.bill_type }),
+          });
+          if (!simulated.ok) throw new Error("Simulation unavailable");
+          data.payment = { status: "ready", mode: "simulated", verified: false, upi_link: null, simulated_receipt: (await simulated.json()).receipt };
+          data.reply = { text: "Desktop demo: simulated receipt prepared. No money moved.", lang: "en", ask: "none" };
+        }
+        if (version !== requestVersion.current) return;
         onLatency(Math.round(performance.now() - t0));
         onTurn(data);
 
@@ -64,18 +83,29 @@ export function useVoiceTurn({
             data.reply.ask === "phone_pressure_question");
 
         speakReply(data.reply.text, data.reply.lang, () => {
-          if (shouldAutoListen) {
+          if (shouldAutoListen && version === requestVersion.current) {
             autoListenTimerRef.current = window.setTimeout(() => {
               startListeningRef.current(hint);
             }, 300);
           }
         });
+      } catch {
+        if (version === requestVersion.current) {
+          onTurn(null);
+          onError?.("Could not process your request. Please try again or use a demo phrase.");
+        }
       } finally {
+        busy.current = false;
         onLoading(false);
       }
     },
-    [onTranscript, onFamilyStatus, onLoading, onLatency, onTurn],
+    [onTranscript, onFamilyStatus, onLoading, onLatency, onTurn, onError],
   );
+
+  useEffect(() => () => {
+    ++requestVersion.current;
+    if (autoListenTimerRef.current !== null) window.clearTimeout(autoListenTimerRef.current);
+  }, []);
 
   return {
     sessionIdRef,

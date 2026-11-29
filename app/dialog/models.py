@@ -7,14 +7,14 @@ from pydantic import BaseModel, Field
 
 
 class TurnContext(BaseModel):
-    pending_payment: dict[str, Any] | None = None
+    pending_payment: None = None
 
 
 class TurnRequest(BaseModel):
-    session_id: str = "default"
-    text: str
+    session_id: str = Field(default="default", min_length=1, max_length=128)
+    text: str = Field(min_length=1, max_length=2000)
     lang_hint: str = "auto"
-    confidence: float = 1.0
+    confidence: float = Field(default=1.0, ge=0, le=1)
     context: TurnContext | None = None
 
 

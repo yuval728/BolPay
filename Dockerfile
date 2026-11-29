@@ -2,7 +2,7 @@
 FROM node:22-alpine AS frontend-builder
 WORKDIR /build/web
 COPY web/package.json web/package-lock.json* ./
-RUN npm ci --prefer-offline 2>/dev/null || npm install
+RUN npm ci
 COPY web/ .
 RUN npm run build
 
@@ -14,13 +14,9 @@ WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 
 # Copy dependency manifest and install
-COPY pyproject.toml .
-RUN uv pip install --system --no-cache \
-    "fastapi>=0.115.0" \
-    "uvicorn[standard]>=0.32.0" \
-    "pydantic>=2.9.0" \
-    "httpx>=0.27.0" \
-    "python-multipart>=0.0.9"
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Copy app and tests source
 COPY app/ ./app/

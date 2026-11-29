@@ -161,7 +161,7 @@ export function FamilyPage() {
                         cursor: "pointer",
                       }}
                     >
-                      Approve as Safe
+                      Review: Ask Parent to Confirm
                     </button>
                     <button
                       type="button"

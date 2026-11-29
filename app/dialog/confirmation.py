@@ -14,10 +14,12 @@ from app.dialog.prompts import (
     clarify_missing,
     handoff_text,
     readback_text,
+    handoff_text,
     second_confirm_text,
 )
 from app.dialog.risk_handler import build_block_response, build_warn_response, evaluate_and_score
 from app.payment.upi import prepare_payment
+from app.mock import find_saved_payee
 
 
 def handle_clarify_confirm(
@@ -70,7 +72,7 @@ def handle_clarify_confirm(
             original_text=orig_text,
         )
 
-    if not payee or amount is None:
+    if not payee or amount is None or amount <= 0:
         session.state = "CLARIFY"
         session.ask = "clarify"
         session.pending_payment = None
@@ -214,6 +216,7 @@ def handle_standard_confirm(
     ):
         return None
 
+    pending["payee_known"] = find_saved_payee(pending.get("payee")) is not None
     risk = evaluate_and_score(
         text=pending.get("original_text", req.text),
         payee=pending.get("payee"),
@@ -224,7 +227,7 @@ def handle_standard_confirm(
     )
     session.last_risk = risk
 
-    if risk["level"] == "block":
+    if risk["level"] == "block" and not pending.get("family_reviewed"):
         return build_block_response(
             intent=intent,
             entities=EntitiesModel(

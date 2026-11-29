@@ -121,3 +121,15 @@ def get_mock_snapshot() -> dict[str, Any]:
         "family_contact": FAMILY_CONTACT,
         "family_phone": FAMILY_PHONE,
     }
+
+
+def find_saved_payee(name: str | None) -> dict[str, Any] | None:
+    """Resolve only server-owned exact names/aliases; never trust model flags."""
+    if not name:
+        return None
+    key = " ".join(name.casefold().split())
+    for payee in SAVED_PAYEES:
+        names = [payee["id"], payee["name"], payee["display_name"], *payee["aliases"]]
+        if key in {" ".join(n.casefold().split()) for n in names}:
+            return payee
+    return None

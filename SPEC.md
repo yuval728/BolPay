@@ -4,7 +4,7 @@ If code and this file disagree, fix one of them the same day. Tools must follow 
 
 ## 1. Goal
 
-Voice-first payment helper for elders. Hero flow: the elder says "pay X" in Hindi, Marathi or English. The app reads it back, scores it for scam risk, warns or blocks if risky, alerts family, and otherwise hands off to the user's UPI app. All money is simulated unless a demo VPA is configured.
+Voice-first payment helper for elders. Hero flow: the elder says "pay X" in Hindi, Marathi or English. The app reads it back, scores it for scam risk, warns or blocks if risky, alerts family, and otherwise hands off to the user's UPI app. All money is simulated unless real UPI is explicitly enabled and the exact saved recipient has a configured, verified VPA.
 
 ## 2. Non-negotiables (submission gates)
 
@@ -23,9 +23,9 @@ Voice-first payment helper for elders. Hero flow: the elder says "pay X" in Hind
 | STT | Browser Web Speech API (`hi-IN`, `mr-IN`, `en-IN`) | Sarvam STT via backend proxy |
 | NLU | Rule parser | LLM JSON extraction, validated by schema, falls back to rules on any error |
 | TTS | Browser speechSynthesis + on-screen text | Sarvam TTS via backend proxy, cache fixed phrases |
-| Payment | Simulated receipt | UPI deep link if `DEMO_UPI_VPA` set; simulated receipt on desktop |
+| Payment | Simulated receipt | UPI deep link only with `ENABLE_REAL_UPI=true` and exact saved-recipient mapping in `PAYEE_VPAS_JSON`; simulated receipt on desktop |
 
-Env vars (all optional): `SARVAM_API_KEY`, `LLM_API_KEY`, `LLM_PROVIDER`, `DEMO_UPI_VPA`, `DAILY_REQUEST_CAP`, `PORT` (default 8080).
+Env vars (all optional): `SARVAM_API_KEY`, `LLM_API_KEY`, `LLM_PROVIDER`, `DEMO_UPI_VPA` (deprecated, ignored for payment routing), `ENABLE_REAL_UPI`, `PAYEE_VPAS_JSON`, `LLM_MODEL`, `DAILY_REQUEST_CAP`, `PORT` (default 8080).
 `GET /api/config` returns `{stt, tts, llm, upi, keys: {sarvam: bool, llm: bool}}` (booleans only, never key values). The frontend shows a small "basic voice mode" badge when keys are missing.
 
 ## 4. Mock data (hardcoded in `app/mock.py` or equivalent)
@@ -76,7 +76,7 @@ Response:
   "family_alert_id": null
 }
 ```
-Note: Session and confirmation state are authoritative on the backend per `session_id` (changing recipient/amount resets confirmation; repeated confirmations are idempotent), while `context.pending_payment` is also accepted for stateless testing.
+Note: Session and confirmation state are authoritative on the backend per `session_id` (changing recipient/amount resets confirmation; repeated confirmations are idempotent), and non-null `context.pending_payment` is rejected with HTTP 422.
 
 Confirmation/cancellation behavior:
 - Explicit stop commands (`cancel`, `stop`, `ruko`, `mat karo`, `नको`, `थांबा`, `रद्द`) clear pending payment, cached receipt, and risk state at every dialog stage, including the phone-pressure question.
@@ -88,6 +88,7 @@ Confirmation/cancellation behavior:
 - `GET /api/config`, `GET /api/mock`
 - `POST /api/payment/simulate` -> `{ "receipt": {...} }`
 - `GET /api/family/alerts` and `GET /api/family/stream` (SSE) for the family view
+- `POST /api/family/alerts/{alert_id}/resolve`: family review produces a `confirmation_turn` with payment status `none`; only a fresh elder confirmation prepares payment. Stale/incomplete requests return 409.
 - `POST /api/stt`, `POST /api/tts`: keyed proxies; return 503 `{"error":"key_not_set"}` when no key
 - Frontend routes: `/` (elder UI), `/family` (family view)
 
@@ -182,3 +183,7 @@ tests/ (test_set.json, test_risk.py, test_parser.py, test_dialog.py, test_provid
 - [ ] `test_set.json` results recorded (scam-catch rate, false-block rate)
 - [ ] 5+ user tests logged
 - [ ] Video <= 3:00, deck PDF with real text, repo public, submitted once
+
+## Verification update — 29 November 2026
+
+See `docs/verification.md` for current evidence and limitations. Sarvam REST TTS uses `language_code` and JSON base64 `audios`; STT accepts encoded browser audio without relabelling it as 16 kHz PCM. Local `.env` is ignored by Git. Live LLM and Android UPI/microphone checks must be recorded separately from mocked tests.

@@ -77,6 +77,7 @@ export interface FamilyAlert {
   status?: "blocked" | "approved_by_family" | "confirmed_scam";
   resolved_at?: string | null;
   payment?: TurnResponse["payment"] | null;
+  confirmation_turn?: TurnResponse | null;
   timestamp: string;
 }
 

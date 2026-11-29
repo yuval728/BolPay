@@ -17,6 +17,7 @@ class SessionState:
     last_text: str = ""
     language: str = "hi"
     completed_payment: dict[str, Any] | None = None
+    active_alert_id: str | None = None
 
 
 _SESSIONS: dict[str, SessionState] = {}
@@ -36,6 +37,7 @@ def reset_sessions() -> None:
 
 def clear_payment(session: SessionState) -> None:
     """Clear pending payment, completed payment, last risk, and ask state."""
+    session.active_alert_id = None
     session.pending_payment = None
     session.completed_payment = None
     session.last_risk = None

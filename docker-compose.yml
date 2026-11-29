@@ -5,6 +5,10 @@ services:
       - "8080:8080"
     environment:
       PORT: "8080"
-    # App starts cleanly with NO environment variables set.
-    # Optional keyed features show "key not set" instead of crashing.
-    # Do NOT reference .env here — fresh clones have no .env file.
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      LLM_MODEL: ${LLM_MODEL:-}
+      DAILY_REQUEST_CAP: ${DAILY_REQUEST_CAP:-200}
+      ENABLE_REAL_UPI: ${ENABLE_REAL_UPI:-false}
+      PAYEE_VPAS_JSON: ${PAYEE_VPAS_JSON:-}

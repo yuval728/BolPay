@@ -53,13 +53,7 @@ export function ElderPage() {
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [debugOpen, setDebugOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-
-  const voice = useVoicePipeline({
-    config,
-    onTranscript: () => {
-      // handled by useVoiceTurn via sendTurn
-    },
-  });
+  const [error, setError] = useState<string | null>(null);
 
   const {
     speakRef,
@@ -67,10 +61,18 @@ export function ElderPage() {
     sendTurn,
   } = useVoiceTurn({
     onTurn: setTurn,
+    onError: setError,
     onTranscript: (text) => setTranscript(text),
     onLatency: setLatencyMs,
     onLoading: setLoading,
     onFamilyStatus: setFamilyStatusNote,
+  });
+
+  const voice = useVoicePipeline({
+    config,
+    onTranscript: result => {
+      void sendTurn(result.text, result.confidence, result.langHint, speakRef.current, true);
+    },
   });
 
   speakRef.current = voice.speak;
@@ -81,21 +83,10 @@ export function ElderPage() {
     turn,
     voice,
     onAlertUpdate: (updated: FamilyAlert) => {
-      if (updated.status === "approved_by_family" && updated.payment) {
+      if (updated.status === "approved_by_family" && updated.confirmation_turn) {
         setFamilyStatusNote("approved");
-        setTurn((prev) => {
-          if (!prev) return prev;
-          const resolvedLang = resolveUILang(langHint, prev.reply.lang);
-          const msg = UI_STRINGS[resolvedLang].familyApproved;
-          voice.speak(msg, resolvedLang);
-          return {
-            ...prev,
-            state: "HANDOFF",
-            risk: { ...prev.risk, level: "allow", reason_text: msg },
-            reply: { text: msg, lang: resolvedLang, ask: "none" },
-            payment: updated.payment!,
-          };
-        });
+        setTurn(updated.confirmation_turn);
+        voice.speak(updated.confirmation_turn.reply.text, updated.confirmation_turn.reply.lang);
       } else if (updated.status === "confirmed_scam") {
         setFamilyStatusNote("confirmed_scam");
       }
@@ -133,18 +124,21 @@ export function ElderPage() {
       : "risk-allow";
 
   const handleYes = useCallback(() => {
+    voice.stopListening();
     sendTurn("Haan", 1.0, langHint, voice.speak, false);
-  }, [langHint, sendTurn, voice.speak]);
+  }, [langHint, sendTurn, voice.speak, voice.stopListening]);
 
   const handleNo = useCallback(() => {
+    voice.stopListening();
     sendTurn("Nahi", 1.0, langHint, voice.speak, false);
-  }, [langHint, sendTurn, voice.speak]);
+  }, [langHint, sendTurn, voice.speak, voice.stopListening]);
 
   const handleDemoPhrase = useCallback(
     (item: (typeof DEMO_PHRASES)[number]) => {
+      voice.stopListening();
       sendTurn(item.text, item.confidence ?? 1.0, item.langHint, voice.speak, false);
     },
-    [sendTurn, voice.speak],
+    [sendTurn, voice.speak, voice.stopListening],
   );
 
   return (
@@ -155,6 +149,7 @@ export function ElderPage() {
           <div className="loading-text">{t.thinking}</div>
         </div>
       )}
+      {error && <div role="alert">{error}</div>}
       <header className="topbar">
         <a href="/" className="brand">
           Bolo Pay
@@ -208,6 +203,7 @@ export function ElderPage() {
         <button
           type="button"
           className={`mic-btn ${voice.listening ? "listening" : ""}`}
+          disabled={loading}
           onClick={() => voice.startListening(langHint)}
           aria-label={t.tapToSpeak}
         >
@@ -278,6 +274,11 @@ export function ElderPage() {
           </button>
         </section>
       )}
+
+      {needsConfirmation && <button type="button" className="btn-no" disabled={loading} onClick={() => {
+        voice.stopListening();
+        void sendTurn("cancel", 1, langHint, voice.speak);
+      }}>Cancel payment</button>}
 
       {turn?.payment.status === "ready" && turn.payment.upi_link && (
         <section className="card risk-allow">

@@ -1,7 +1,8 @@
-"""Payment preparation: UPI deep link (if DEMO_UPI_VPA set) or simulated receipt."""
+"""Payment preparation using exact server-configured saved recipients, otherwise simulation."""
 
 from __future__ import annotations
 
+import re
 import structlog
 import time
 import uuid
@@ -10,6 +11,7 @@ from typing import Any
 from urllib.parse import quote
 
 from app.config import load_settings
+from app.mock import find_saved_payee
 from app.logging import payment_logger
 
 upi_logger = structlog.get_logger("bolo_pay.payment.upi")
@@ -54,7 +56,7 @@ def prepare_payment(
     amount: int,
     bill_type: str | None = None,
 ) -> dict[str, Any]:
-    """Build a upi://pay link if DEMO_UPI_VPA is configured, otherwise simulated receipt."""
+    """Require explicit live opt-in and a verified mapping for this exact saved payee."""
     start_time = time.monotonic()
     cfg = load_settings()
 
@@ -66,11 +68,16 @@ def prepare_payment(
         demo_upi_vpa_present=bool(cfg.demo_upi_vpa),
     )
 
-    if cfg.demo_upi_vpa:
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+        raise ValueError("Payment amount must be a positive whole number")
+    saved = find_saved_payee(payee)
+    vpa = (cfg.payee_vpas or {}).get(saved["id"]) if saved else None
+    if cfg.enable_real_upi and vpa and re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+", vpa):
+        payee = saved["display_name"]
         pn = quote(payee, safe="")
         tn = quote(f"BoloPay {bill_type or 'payment'}", safe="")
         upi_link = (
-            f"upi://pay?pa={quote(cfg.demo_upi_vpa, safe='')}"
+            f"upi://pay?pa={quote(vpa, safe='')}"
             f"&pn={pn}&am={amount}&cu=INR&tn={tn}"
         )
         result = {

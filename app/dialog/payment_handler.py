@@ -60,7 +60,7 @@ def handle_payment_request(
             original_text=req.text,
         )
 
-    if not payee or amount is None:
+    if not payee or amount is None or amount <= 0:
         session.state = "CLARIFY"
         session.ask = "clarify"
         return TurnResponse(

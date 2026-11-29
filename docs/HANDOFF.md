@@ -1,66 +1,40 @@
-# Bolo Pay — Handoff Document
+# Bolo Pay — Handoff
 
-**Last Updated:** Phase 6 (Docker, README, hackathon deliverables — complete)  
-**Branch:** `main`
+Updated 29 November 2026. Current branch: `build/bol-pay-idea`.
 
----
+The core React/FastAPI demo, voice integration, deterministic risk engine, confirmation/cancellation, family alerts, and safety fixes are implemented. See [verification.md](verification.md) for exact evidence, checks, and limitations.
 
-## Current Status
+## Current verification
 
-| Phase | Scope | Status |
-|---|---|---|
-| Phase 1 | Spec alignment, `tests/test_set.json`, `pyproject.toml`, `app/config.py`, `app/mock.py` | **Done** |
-| Phase 2 | Deterministic risk engine (`app/risk/`) & rule-based NLU (`app/nlu/`) + `tests/test_risk.py`, `tests/test_parser.py` | **Done** |
-| Phase 3 | Dialog state machine (`app/dialog/`), UPI/simulated payment (`app/payment/`), SSE family alerts (`app/family/`) + `tests/test_dialog.py` | **Done** |
-| Phase 4 | Keyed Sarvam STT/TTS, Gemini/OpenAI LLM extraction, rate limiting (`app/providers/`) + `tests/test_providers.py` | **Done** |
-| Phase 5 | React + TypeScript + Vite frontend (`web/`) served via `web/dist` | **Done** |
-| Phase 6 | Docker (`Dockerfile`, `docker-compose.yml`), `README.md`, hackathon deliverables (`docs/`) | **Done** |
+- 111 backend tests pass; 40/40 fixed risk cases pass.
+- 17 frontend regression tests pass; production build passes.
+- Live Sarvam TTS → STT roundtrips pass for Hindi, Marathi, and English.
+- Live LLM, actual-phone voice/UPI, visual browser validation, and Docker startup remain unverified here.
 
----
-
-## Completed Through Phase 6
-
-- **Keyed Providers (`app/providers/`, `app/nlu/llm.py`):**
-  - `app/providers/sarvam.py`: Proxies `POST /api/stt` and `POST /api/tts` with in-memory TTS phrase cache; returns `503 {"error": "key_not_set"}` when `SARVAM_API_KEY` is unset.
-  - `app/providers/llm_client.py` & `app/nlu/llm.py`: Supports Gemini and OpenAI-compatible extraction with strict Pydantic schema validation and silent fallback to the deterministic rule parser.
-  - `app/providers/rate_limit.py`: Per-IP sliding window + `DAILY_REQUEST_CAP` protection.
-
-- **Frontend (`web/`):**
-  - React 18 + TypeScript + Vite, zero external CDNs.
-  - `useVoicePipeline.ts`: Web Speech API STT/TTS with Sarvam proxy fallback, 8s silence, `< 0.6` confidence handling, TTS cache, mic-interrupt, latency tracking.
-  - `ElderPage.tsx`: Mobile-first UI, demo phrase panel, Yes/No fallback buttons, risk banners, simulated receipt / UPI handoff card, collapsible debug drawer.
-  - `FamilyPage.tsx`: Live SSE `/api/family/stream` alert cards with polling fallback and empty state.
-  - Served from `web/dist/` via FastAPI static files at `/` and `/family`.
-
-- **Docker (`Dockerfile`, `docker-compose.yml`):**
-  - Single container, `http://localhost:8080`, zero env vars required.
-  - `docker compose up` starts cleanly from a fresh clone with no `.env` file.
-
-- **Tests:** All 11 tests pass across 5 test files (risk engine 40 cases, parser, dialog flow, providers).
-
----
-
-## Completed Through Phase 4
-
-- **Keyed Providers (`app/providers/`, `app/nlu/llm.py`):**
-  - [app/providers/sarvam.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/providers/sarvam.py): Proxies `POST /api/stt` and `POST /api/tts` with an in-memory TTS phrase cache; returns `503 {"error": "key_not_set"}` when `SARVAM_API_KEY` is unset.
-  - [app/providers/llm_client.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/providers/llm_client.py) & [app/nlu/llm.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/nlu/llm.py): Supports Gemini and OpenAI-compatible extraction with strict Pydantic schema validation and silent fallback to the deterministic rule parser.
-  - [app/providers/rate_limit.py](file:///c:/Users/Yuval/Desktop/SEM%20XII/BolPay/app/providers/rate_limit.py): Per-IP sliding window + `DAILY_REQUEST_CAP` protection.
-
----
-
-## How to Run & Verify Current State
+## Run locally
 
 ```bash
-uv sync
-uv run pytest -v -s
+uv sync --frozen
+uv run pytest -q
+cd web
+npm ci
+npm test
+npm run build
+cd ..
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8080
 ```
 
----
+Use Node 20.19+, 22 LTS, or 24+. .env is loaded locally without overriding process environment values. Do not commit it.
 
-## Next Steps (Phase 5)
+## Important API/safety changes
 
-1. Scaffold React + TypeScript + Vite in `web/` (zero external CDNs).
-2. Implement `web/src/voice/useVoicePipeline.ts` (Sarvam proxy -> Web Speech API / `speechSynthesis` fallback, 8s silence, `< 0.6` confidence, TTS cache, mic interrupt, latency tracking).
-3. Build `ElderPage.tsx` (`/`), `FamilyPage.tsx` (`/family`), demo phrase panel, collapsible debug drawer, simulated receipt / UPI handoff card.
-4. Serve `web/dist/` from `app/main.py` and verify `npm run build` + UI routes.
+- context.pending_payment must be null/absent; injected state returns 422.
+- Family review produces confirmation_turn, not a ready payment. Frontend renders the server readback and awaits elder confirmation. Old/cancelled requests cannot be revived.
+- ENABLE_REAL_UPI defaults false. PAYEE_VPAS_JSON maps exact saved IDs to verified VPAs. DEMO_UPI_VPA is deprecated and never used as a recipient fallback.
+- Real Android UPI handoff is not utility settlement verification. Desktop uses simulated receipts.
+
+## Next verification work
+
+1. Configure LLM_API_KEY and the provider/model, then run the live provider smoke script.
+2. Teammate: fresh clone without .env, docker compose up --build, verify keyless demos; then test optional key passthrough.
+3. Run docs/phone_verification.md on the actual demo phone, log tester results, and finish video/deck evidence.

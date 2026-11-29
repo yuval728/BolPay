@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Literal
 
 from app.logging import family_logger
-from app.payment.upi import prepare_payment
+
 
 family_store_logger = structlog.get_logger("bolo_pay.family.alert_store")
 
@@ -108,16 +108,39 @@ class FamilyAlertStore:
             current_status=alert.get("status"),
         )
 
-        alert["resolved_at"] = datetime.now(timezone.utc).isoformat()
+        # Ignore repeated clicks; never regenerate or revive a resolved payment.
+        if alert["status"] != "blocked":
+            return alert
+        from app.dialog.session import get_session, clear_payment
+        from app.dialog.models import TurnResponse, EntitiesModel, RiskModel, ReplyModel, PaymentModel
+        from app.dialog.prompts import readback_text
+        session = get_session(alert["session_id"])
+        if session.active_alert_id != alert_id or session.state != "BLOCK_SPEAK":
+            raise ValueError("This payment is no longer active")
+        pending = session.pending_payment
         if decision == "approve":
-            alert["status"] = "approved_by_family"
-            alert["payment"] = prepare_payment(
-                alert.get("payee") or "Payee",
-                int(alert.get("amount") or 0),
+            if not pending or not pending.get("payee") or not pending.get("amount") or pending["amount"] <= 0:
+                raise ValueError("Payment details must be clarified by the elder first")
+            session.pending_payment = {**pending, "family_reviewed": True}
+            session.completed_payment = None
+            session.state = "READBACK"
+            session.ask = "confirm"
+            turn = TurnResponse(
+                intent="pay_bill" if pending.get("bill_type") else "pay_person",
+                entities=EntitiesModel(**{k: pending.get(k) for k in ("payee", "payee_known", "amount", "bill_type")}),
+                language=session.language,
+                risk=RiskModel(**(session.last_risk or {})),
+                reply=ReplyModel(text=readback_text(pending["payee"], pending["amount"], session.language, pending.get("bill_type")), lang=session.language, ask="confirm"),
+                state="READBACK", payment=PaymentModel(), family_alert_id=None,
             )
+            alert["status"] = "approved_by_family"
+            alert["confirmation_turn"] = turn.model_dump()
         else:
+            clear_payment(session)
+            session.state = "CANCEL"
             alert["status"] = "confirmed_scam"
-            alert["payment"] = None
+        alert["resolved_at"] = datetime.now(timezone.utc).isoformat()
+        alert["payment"] = None
 
         self._notify("alert_update", alert)
         family_logger.info(

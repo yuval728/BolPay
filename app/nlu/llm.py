@@ -7,9 +7,10 @@ import structlog
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app.config import load_settings
+from app.mock import find_saved_payee
 from app.logging import nlu_logger
 from app.nlu.parser import detect_pin_otp_digits, parse_utterance
 from app.providers.llm_client import call_llm_json
@@ -30,7 +31,7 @@ class LLMExtractionSchema(BaseModel):
     ]
     payee: str | None = None
     payee_known: bool = False
-    amount: int | None = None
+    amount: int | None = Field(default=None, strict=True, gt=0)
     bill_type: Literal["electricity", "gas", "mobile"] | None = None
     language: Literal["hi", "mr", "en", "mixed"] = "hi"
 
@@ -67,6 +68,9 @@ async def extract_utterance(text: str, client_ip: str = "local") -> dict[str, An
     )
 
     cfg = load_settings()
+    if rule_result["intent"] in {"confirm", "deny"}:
+        return rule_result
+
     if not cfg.llm_api_key:
         llm_nlu_logger.info(
             "nlu_llm_key_missing_using_rules",
@@ -103,11 +107,24 @@ async def extract_utterance(text: str, client_ip: str = "local") -> dict[str, An
     try:
         parsed_json = json.loads(raw)
         validated = LLMExtractionSchema.model_validate(parsed_json)
+        if validated.intent in {"confirm", "deny"}:
+            return rule_result
+        saved = find_saved_payee(validated.payee)
+        # The model may assist extraction, but cannot suppress a payment or
+        # rewrite details already identified by the deterministic parser.
+        if rule_result["intent"] in {"pay_bill", "pay_person"}:
+            if validated.intent not in {"pay_bill", "pay_person"}:
+                return rule_result
+            for field in ("payee", "amount", "bill_type"):
+                known = rule_result["entities"].get(field)
+                proposed = getattr(validated, field)
+                if known is not None and proposed != known:
+                    return rule_result
         result = {
             "intent": validated.intent,
             "entities": {
-                "payee": validated.payee,
-                "payee_known": validated.payee_known,
+                "payee": saved["display_name"] if saved else validated.payee,
+                "payee_known": saved is not None,
                 "amount": validated.amount,
                 "bill_type": validated.bill_type,
             },
@@ -128,7 +145,6 @@ async def extract_utterance(text: str, client_ip: str = "local") -> dict[str, An
         llm_nlu_logger.error(
             "nlu_llm_parse_error_using_rules",
             client_ip=client_ip,
-            error=str(exc),
             error_type=type(exc).__name__,
             raw_response=raw[:500] if raw else None,
             duration_ms=round((time.monotonic() - start_time) * 1000, 2),

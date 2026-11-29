@@ -1,0 +1,25 @@
+{
+  "timestamp": "2026-11-29T11:56:22.383567+00:00",
+  "sarvam": [
+    {
+      "language": "hi",
+      "status": "passed",
+      "audio_bytes": 42284,
+      "transcript": "बिजली का बिल भर दो।"
+    },
+    {
+      "language": "mr",
+      "status": "passed",
+      "audio_bytes": 53804,
+      "transcript": "माझे वीज बिल भरा."
+    },
+    {
+      "language": "en",
+      "status": "passed",
+      "audio_bytes": 53804,
+      "transcript": "Pay my electricity bill."
+    }
+  ],
+  "llm": "not_configured",
+  "phone_verified": false
+}

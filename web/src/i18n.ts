@@ -39,7 +39,7 @@ export const UI_STRINGS: Record<UILang, UIStrings> = {
     openUpi: "Open UPI App",
     upiDisclaimer: "Opening UPI does not confirm payment completion. Please verify inside your UPI app.",
     simReceipt: "Simulated Receipt (Demo)",
-    familyApproved: "Approved as safe by your family. You can proceed below.",
+    familyApproved: "Your family reviewed this request. Please confirm the recipient and amount again.",
     familyConfirmedScam: "Family confirmed this is a scam. Payment stays blocked.",
   },
   hi: {
@@ -58,7 +58,7 @@ export const UI_STRINGS: Record<UILang, UIStrings> = {
     openUpi: "UPI ऐप खोलें",
     upiDisclaimer: "UPI ऐप खुलने से भुगतान पूरा नहीं होता। कृपया ऐप के अंदर जांच लें।",
     simReceipt: "सिम्युलेटेड रसीद (डेमो)",
-    familyApproved: "परिवार ने इसे सुरक्षित बताया है। अब आप आगे बढ़ सकते हैं।",
+    familyApproved: "परिवार ने अनुरोध देखा है। कृपया नाम और रकम फिर से पक्का करें।",
     familyConfirmedScam: "परिवार ने इसे फ्रॉड बताया है। पेमेंट बंद ही रहेगी।",
   },
   mr: {
@@ -77,7 +77,7 @@ export const UI_STRINGS: Record<UILang, UIStrings> = {
     openUpi: "UPI अ‍ॅप उघडा",
     upiDisclaimer: "UPI अ‍ॅप उघडल्याने पेमेंट पूर्ण होत नाही. कृपया अ‍ॅपमध्ये तपासा.",
     simReceipt: "सिम्युलेटेड पावती (डेमो)",
-    familyApproved: "कुटुंबाने हे सुरक्षित असल्याचे मान्य केले आहे. तुम्ही पुढे जाऊ शकता.",
+    familyApproved: "कुटुंबाने विनंती तपासली आहे. नाव आणि रक्कम पुन्हा निश्चित करा.",
     familyConfirmedScam: "कुटुंबाने हे फसवणूक असल्याचे सांगितले आहे. पेमेंट थांबवली आहे.",
   },
 };

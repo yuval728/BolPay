@@ -33,7 +33,7 @@ async def call_llm_json(prompt: str) -> str | None:
         return None
 
     try:
-        async with httpx.AsyncClient(timeout=1.4) as client:
+        async with httpx.AsyncClient(timeout=5.0) as client:
             if cfg.llm_provider == "openai":
                 model = cfg.llm_model or "gpt-4o-mini"
                 resp = await client.post(
@@ -48,12 +48,13 @@ async def call_llm_json(prompt: str) -> str | None:
                 )
                 resp.raise_for_status()
                 result = resp.json()["choices"][0]["message"]["content"]
-            else:
+            elif cfg.llm_provider == "gemini":
                 # Default: Gemini REST API
-                model = cfg.llm_model or "gemini-2.0-flash"
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={cfg.llm_api_key}"
+                model = cfg.llm_model or "gemini-3.5-flash-lite"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
                 resp = await client.post(
                     url,
+                    headers={"x-goog-api-key": cfg.llm_api_key},
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {"responseMimeType": "application/json", "temperature": 0},
@@ -61,6 +62,9 @@ async def call_llm_json(prompt: str) -> str | None:
                 )
                 resp.raise_for_status()
                 result = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+
+            else:
+                return None
 
             llm_logger.info(
                 "llm_call_success",

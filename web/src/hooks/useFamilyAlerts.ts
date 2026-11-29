@@ -61,7 +61,14 @@ export function useFamilyAlerts(): UseFamilyAlertsResult {
     });
     es.onerror = () => setConnected(false);
 
+    const poll = window.setInterval(() => {
+      void fetch("/api/family/alerts").then(r => r.json()).then(d => {
+        if (Array.isArray(d.alerts)) setAlerts(d.alerts);
+      }).catch(() => {});
+    }, 3000);
+
     return () => {
+      window.clearInterval(poll);
       es.close();
     };
   }, []);

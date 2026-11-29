@@ -80,7 +80,11 @@ def build_block_response(
     )
     session.state = "BLOCK_SPEAK"
     session.ask = "none"
-    session.pending_payment = None
+    session.completed_payment = None
+    session.active_alert_id = alert["id"]
+    session.pending_payment = {
+        **entities.model_dump(), "original_text": original_text,
+    }
     return TurnResponse(
         intent=intent,
         entities=entities,

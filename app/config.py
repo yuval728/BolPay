@@ -7,6 +7,11 @@ the backend exposes boolean availability flags only.
 from __future__ import annotations
 
 import os
+import json
+from dotenv import load_dotenv
+from pathlib import Path
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
 import structlog
 import time
 from dataclasses import dataclass
@@ -26,6 +31,8 @@ class Settings:
     demo_upi_vpa: str
     daily_request_cap: int
     port: int
+    enable_real_upi: bool = False
+    payee_vpas: dict[str, str] | None = None
 
 
 def load_settings(override: Optional[Dict[str, str]] = None) -> Settings:
@@ -65,6 +72,14 @@ def load_settings(override: Optional[Dict[str, str]] = None) -> Settings:
     except ValueError:
         port = 8080
 
+    env = {**os.environ, **(override or {})}
+    try:
+        payee_vpas = json.loads(env.get("PAYEE_VPAS_JSON", "{}") or "{}")
+        if not isinstance(payee_vpas, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in payee_vpas.items()):
+            payee_vpas = {}
+    except (ValueError, TypeError):
+        payee_vpas = {}
+
     settings = Settings(
         sarvam_api_key=sarvam_key,
         llm_api_key=llm_key,
@@ -73,6 +88,8 @@ def load_settings(override: Optional[Dict[str, str]] = None) -> Settings:
         demo_upi_vpa=demo_upi_vpa,
         daily_request_cap=daily_cap,
         port=port,
+        enable_real_upi=env.get("ENABLE_REAL_UPI", "").lower() == "true",
+        payee_vpas=payee_vpas,
     )
 
     config_logger.info(
@@ -95,7 +112,7 @@ def get_public_config(settings: Settings | None = None) -> dict:
     cfg = settings or load_settings()
     has_sarvam = bool(cfg.sarvam_api_key)
     has_llm = bool(cfg.llm_api_key)
-    has_upi = bool(cfg.demo_upi_vpa)
+    has_upi = cfg.enable_real_upi and bool(cfg.payee_vpas)
     result = {
         "stt": "sarvam" if has_sarvam else "browser",
         "tts": "sarvam" if has_sarvam else "browser",

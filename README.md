@@ -47,7 +47,9 @@ docker compose up
 |---|---|
 | `SARVAM_API_KEY` | Real Hindi / Marathi STT and TTS via Sarvam AI |
 | `LLM_API_KEY` + `LLM_PROVIDER` | Schema-validated NLU extraction (Gemini or OpenAI-compatible) |
-| `DEMO_UPI_VPA` | Opens a `upi://pay` deep link on Android |
+| `ENABLE_REAL_UPI` | Defaults to false; explicit opt-in to real UPI handoff |
+| `PAYEE_VPAS_JSON` | Exact saved-payee ID → verified VPA mapping; unknown/unconfigured recipients stay simulated |
+| `DEMO_UPI_VPA` | Deprecated; never substituted for a requested recipient |
 | `DAILY_REQUEST_CAP` | Daily request cap for keyed endpoints (default 200) |
 
 **Missing keys never crash the app.** Each keyed feature shows "key not set" and falls back gracefully to browser speech / rules / simulated receipt.
@@ -61,12 +63,24 @@ uv sync
 uv run pytest -v -s
 ```
 
-Expected output:
-- **11/11 tests pass** across 5 test files:
-  - **Risk engine**: 40/40 cases pass — scam-catch 100 %, false-block 0 %, false-warn 0 %
-  - **Parser**: 4 tests pass (number parsing, fuzzy payee match, PIN/OTP detection, intent/amount)
-  - **Dialog flow**: 4 tests pass (legit bill flow, scam block + family alert, warn phone-pressure flow, OTP reject + low confidence)
-  - **Providers**: 2 tests pass (Sarvam 503 when key missing, LLM invalid JSON fallback)
+The backend suite includes risk, parsing, dialogue, HTTP, payment authority, provider contracts, and sensitive-log regression tests. Tests isolate local credentials and mock provider requests.
+
+Frontend checks (Node 20.19+, 22 LTS, or 24+):
+
+```bash
+cd web
+npm ci
+npm test
+npm run build
+```
+
+Live Sarvam smoke check (uses configured credentials and makes paid requests; never prepares a payment):
+
+```bash
+uv run python -m scripts.check_providers
+```
+
+Results are written to `docs/provider_smoke_results.json`. Synthetic-audio roundtrips do not establish real-phone microphone quality.
 
 ---
 
@@ -100,3 +114,24 @@ docs/
 - **PIN and OTP are never accepted by voice.** Spoken digits matching PIN/OTP patterns are discarded.
 - **No secrets in the repo.** `.env` is gitignored; `.env.example` has blank values only.
 - **Missing keys never crash the app.** Every keyed endpoint returns a clear "key not set" fallback.
+
+## Local development without Docker
+
+```bash
+uv sync --frozen
+# .env is loaded locally; existing process environment variables take precedence.
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8080
+```
+
+In a second terminal, run `cd web && npm ci && npm run dev` for Vite on localhost:5173, or build with `npm run build` before starting FastAPI to serve the frontend at localhost:8080.
+
+Phone microphone capture requires HTTPS (or localhost on the phone itself). A plain HTTP laptop LAN URL is not equivalent to phone localhost. See `docs/phone_verification.md`.
+
+## Payment safety and family review
+
+- Client `context.pending_payment` must be null/absent. Non-null supplied payment state is rejected with HTTP 422.
+- Saved-recipient identity is checked on the server, including when the LLM proposes a `payee_known` flag.
+- Family review does not create a receipt/link. It returns a fresh server-generated readback; the elder must confirm it.
+- Cancelled, replaced, or incomplete blocked payments cannot be revived by an old family approval.
+- A UPI link requires `ENABLE_REAL_UPI=true` and a valid `PAYEE_VPAS_JSON` entry for the exact saved recipient. No fallback VPA is used. Keep live handoff disabled until verified on the demo phone.
+- This remains an in-memory, shared demo without authenticated household accounts; it is not a production payment service.
