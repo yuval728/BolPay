@@ -7,13 +7,13 @@ the backend exposes boolean availability flags only.
 from __future__ import annotations
 
 import os
+import structlog
+import time
 from dataclasses import dataclass
-from pathlib import Path
 
-from dotenv import load_dotenv
+from app.logging import api_logger
 
-# Load .env file at project root (one level above app/)
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+config_logger = structlog.get_logger("bolo_pay.config")
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ class Settings:
 
 def load_settings() -> Settings:
     """Load settings from environment variables with safe keyless defaults."""
+    start_time = time.monotonic()
     cap_raw = os.getenv("DAILY_REQUEST_CAP", "200").strip()
     port_raw = os.getenv("PORT", "8080").strip()
     try:
@@ -40,7 +41,7 @@ def load_settings() -> Settings:
     except ValueError:
         port = 8080
 
-    return Settings(
+    settings = Settings(
         sarvam_api_key=os.getenv("SARVAM_API_KEY", "").strip(),
         llm_api_key=os.getenv("LLM_API_KEY", "").strip(),
         llm_provider=os.getenv("LLM_PROVIDER", "gemini").strip().lower(),
@@ -50,6 +51,19 @@ def load_settings() -> Settings:
         port=port,
     )
 
+    config_logger.info(
+        "settings_loaded",
+        sarvam_key_present=bool(settings.sarvam_api_key),
+        llm_key_present=bool(settings.llm_api_key),
+        llm_provider=settings.llm_provider,
+        llm_model=settings.llm_model,
+        demo_upi_vpa_present=bool(settings.demo_upi_vpa),
+        daily_request_cap=settings.daily_request_cap,
+        port=settings.port,
+        duration_ms=round((__import__("time").monotonic() - start_time) * 1000, 2),
+    )
+    return settings
+
 
 def get_public_config(settings: Settings | None = None) -> dict:
     """Return public capability flags without ever exposing secret values."""
@@ -57,7 +71,7 @@ def get_public_config(settings: Settings | None = None) -> dict:
     has_sarvam = bool(cfg.sarvam_api_key)
     has_llm = bool(cfg.llm_api_key)
     has_upi = bool(cfg.demo_upi_vpa)
-    return {
+    result = {
         "stt": "sarvam" if has_sarvam else "browser",
         "tts": "sarvam" if has_sarvam else "browser",
         "llm": cfg.llm_provider if has_llm else "rules",
@@ -67,3 +81,5 @@ def get_public_config(settings: Settings | None = None) -> dict:
             "llm": has_llm,
         },
     }
+    api_logger.debug("public_config_returned", stt=result["stt"], tts=result["tts"], llm=result["llm"], upi=result["upi"], keys=result["keys"])
+    return result

@@ -14,7 +14,8 @@ This module is a thin orchestrator.  Delegated concerns live in:
 
 from __future__ import annotations
 
-import re
+import structlog
+import time
 from typing import Any
 
 from app.dialog.cancellation import cancel_response, is_stop_command
@@ -42,23 +43,52 @@ from app.dialog.session import (
     get_session,
     reset_sessions,
 )
+from app.logging import dialog_logger
 from app.nlu.parser import parse_utterance
+
+dialog_state_logger = structlog.get_logger("bolo_pay.dialog.state")
 
 
 def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> TurnResponse:
     """Process a single user turn through the authoritative backend state machine."""
+    start_time = time.monotonic()
     session = get_session(req.session_id)
     parsed = llm_parsed or parse_utterance(req.text)
     lang = resolve_lang(parsed["language"], req.lang_hint)
     session.language = lang
 
+    dialog_state_logger.info(
+        "dialog_process_turn_start",
+        session_id=req.session_id,
+        text=req.text[:200],
+        lang_hint=req.lang_hint,
+        confidence=req.confidence,
+        current_state=session.state,
+        intent=parsed["intent"],
+        entities=parsed["entities"],
+        language=parsed["language"],
+        detected_language=lang,
+    )
+
     # Guard: explicit stop commands cancel even while answering the phone-pressure
     # question.  A plain "no" there still means "no caller is pressuring me".
     if is_stop_command(req.text):
+        dialog_state_logger.info(
+            "dialog_stop_command_detected",
+            session_id=req.session_id,
+            text=req.text,
+            new_state="CANCEL",
+        )
         return cancel_response(session, lang, parsed["language"])
 
     # Guard: never accept PIN or OTP digits by voice.
     if parsed.get("pin_otp_detected"):
+        dialog_state_logger.warning(
+            "dialog_pin_otp_detected",
+            session_id=req.session_id,
+            text=req.text,
+            duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+        )
         session.state = "IDLE"
         clear_payment(session)
         return TurnResponse(
@@ -88,6 +118,12 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
 
     # Low confidence (< 0.6) -> ask CLARIFY ("Did you say '...'?")
     if req.confidence < 0.6 and intent not in ("confirm", "deny"):
+        dialog_state_logger.info(
+            "dialog_low_confidence_clarify",
+            session_id=req.session_id,
+            confidence=req.confidence,
+            new_state="CLARIFY",
+        )
         session.state = "CLARIFY"
         session.ask = "clarify_confirm"
         session.pending_payment = {
@@ -128,6 +164,12 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             session=session, pending=pending, intent=intent, parsed=parsed, lang=lang, req=req
         )
         if response is not None:
+            dialog_state_logger.info(
+                "dialog_clarify_confirm_response",
+                session_id=req.session_id,
+                state=response.state,
+                ask=response.reply.ask,
+            )
             return response
 
         # 3b. Phone-pressure follow-up on WARN
@@ -135,6 +177,12 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             session=session, pending=pending, intent=intent, parsed=parsed, lang=lang, req=req
         )
         if response is not None:
+            dialog_state_logger.info(
+                "dialog_phone_pressure_response",
+                session_id=req.session_id,
+                state=response.state,
+                ask=response.reply.ask,
+            )
             return response
 
         # 3c. Standard confirmation or second confirmation
@@ -142,9 +190,21 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
             session=session, pending=pending, intent=intent, parsed=parsed, lang=lang, req=req
         )
         if response is not None:
+            dialog_state_logger.info(
+                "dialog_standard_confirm_response",
+                session_id=req.session_id,
+                state=response.state,
+                ask=response.reply.ask,
+                payment_status=response.payment.status,
+            )
             return response
 
         # User denied / cancelled
+        dialog_state_logger.info(
+            "dialog_cancelled",
+            session_id=req.session_id,
+            text=req.text,
+        )
         return cancel_response(session, lang, parsed["language"])
 
     # 4. Balance check
@@ -160,7 +220,21 @@ def process_turn(req: TurnRequest, llm_parsed: dict[str, Any] | None = None) -> 
         session=session, intent=intent, entities_dict=entities_dict, parsed=parsed, lang=lang, req=req
     )
     if response is not None:
+        dialog_state_logger.info(
+            "dialog_payment_response",
+            session_id=req.session_id,
+            state=response.state,
+            payment_status=response.payment.status,
+            payment_mode=response.payment.mode,
+            risk_level=response.risk.level,
+            risk_score=response.risk.score,
+        )
         return response
 
     # 7. Unknown fallback
+    dialog_state_logger.info(
+        "dialog_unknown_fallback",
+        session_id=req.session_id,
+        text=req.text,
+    )
     return handle_unknown(session=session, entities_dict=entities_dict, parsed=parsed, lang=lang)

@@ -3,14 +3,33 @@
 from __future__ import annotations
 
 import httpx
+import structlog
+import time
 
 from app.config import load_settings
+from app.logging import nlu_logger
+
+llm_logger = structlog.get_logger("bolo_pay.llm_client")
 
 
 async def call_llm_json(prompt: str) -> str | None:
     """Call configured LLM provider with a strict short timeout; return raw text or None."""
+    start_time = time.monotonic()
     cfg = load_settings()
+    llm_logger.info(
+        "llm_call_start",
+        llm_provider=cfg.llm_provider,
+        llm_model=cfg.llm_model,
+        llm_key_present=bool(cfg.llm_api_key),
+        prompt_len=len(prompt),
+        duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+    )
     if not cfg.llm_api_key:
+        llm_logger.warning(
+            "llm_key_missing",
+            error="LLM_API_KEY not configured",
+            duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+        )
         return None
 
     try:
@@ -28,19 +47,61 @@ async def call_llm_json(prompt: str) -> str | None:
                     },
                 )
                 resp.raise_for_status()
-                return resp.json()["choices"][0]["message"]["content"]
+                result = resp.json()["choices"][0]["message"]["content"]
+            else:
+                # Default: Gemini REST API
+                model = cfg.llm_model or "gemini-2.0-flash"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={cfg.llm_api_key}"
+                resp = await client.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0},
+                    },
+                )
+                resp.raise_for_status()
+                result = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
 
-            # Default: Gemini REST API
-            model = cfg.llm_model or "gemini-2.0-flash"
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={cfg.llm_api_key}"
-            resp = await client.post(
-                url,
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0},
-                },
+            llm_logger.info(
+                "llm_call_success",
+                llm_provider=cfg.llm_provider,
+                llm_model=model,
+                duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+                response_len=len(result),
             )
-            resp.raise_for_status()
-            return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-    except Exception:
+            return result
+    except httpx.HTTPStatusError as exc:
+        llm_logger.error(
+            "llm_http_status_error",
+            llm_provider=cfg.llm_provider,
+            status_code=exc.response.status_code,
+            response_text=exc.response.text[:500],
+            error=str(exc),
+            duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+        )
+        return None
+    except httpx.ConnectError as exc:
+        llm_logger.error(
+            "llm_connect_error",
+            llm_provider=cfg.llm_provider,
+            error=str(exc),
+            duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+        )
+        return None
+    except httpx.TimeoutException as exc:
+        llm_logger.error(
+            "llm_timeout",
+            llm_provider=cfg.llm_provider,
+            error=str(exc),
+            duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+        )
+        return None
+    except Exception as exc:
+        llm_logger.error(
+            "llm_unexpected_error",
+            llm_provider=cfg.llm_provider,
+            error=str(exc),
+            error_type=type(exc).__name__,
+            duration_ms=round((time.monotonic() - start_time) * 1000, 2),
+        )
         return None
