@@ -13,6 +13,43 @@ interface Recognition {
 const LANG = { auto: "hi-IN", hi: "hi-IN", mr: "mr-IN", en: "en-IN" };
 const cache = new Map<string, string[]>();
 
+async function toMono16kWav(recording: Blob): Promise<Blob> {
+  const AudioContextCtor = window.AudioContext;
+  if (!AudioContextCtor) return recording;
+  const context = new AudioContextCtor();
+  try {
+    const decoded = await context.decodeAudioData(await recording.arrayBuffer());
+    const sampleRate = 16000;
+    const frameCount = Math.max(1, Math.floor(decoded.duration * sampleRate));
+    const pcm = new DataView(new ArrayBuffer(44 + frameCount * 2));
+    const write = (offset: number, value: string) => {
+      for (let i = 0; i < value.length; i++) pcm.setUint8(offset + i, value.charCodeAt(i));
+    };
+    write(0, "RIFF"); pcm.setUint32(4, 36 + frameCount * 2, true); write(8, "WAVE");
+    write(12, "fmt "); pcm.setUint32(16, 16, true); pcm.setUint16(20, 1, true);
+    pcm.setUint16(22, 1, true); pcm.setUint32(24, sampleRate, true);
+    pcm.setUint32(28, sampleRate * 2, true); pcm.setUint16(32, 2, true);
+    pcm.setUint16(34, 16, true); write(36, "data"); pcm.setUint32(40, frameCount * 2, true);
+    const channels = Array.from({ length: decoded.numberOfChannels }, (_, channel) => decoded.getChannelData(channel));
+    for (let i = 0; i < frameCount; i++) {
+      const sourcePosition = i * decoded.sampleRate / sampleRate;
+      const left = Math.floor(sourcePosition);
+      const fraction = sourcePosition - left;
+      let sample = 0;
+      for (const channel of channels) {
+        const a = channel[Math.min(left, channel.length - 1)] ?? 0;
+        const b = channel[Math.min(left + 1, channel.length - 1)] ?? a;
+        sample += a + (b - a) * fraction;
+      }
+      sample = Math.max(-1, Math.min(1, sample / channels.length));
+      pcm.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    }
+    return new Blob([pcm], { type: "audio/wav" });
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 export function useVoicePipeline({ config, onTranscript }: Options) {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -199,8 +236,10 @@ export function useVoicePipeline({ config, onTranscript }: Options) {
         const timeout = window.setTimeout(() => controller.abort(), 15000);
         try {
           const type = rec.mimeType || mime || "audio/webm";
+          const recording = new Blob(chunks, { type });
+          const wav = await toMono16kWav(recording);
           const form = new FormData();
-          form.append("file", new Blob(chunks, { type }), type.includes("mp4") ? "speech.m4a" : "speech.webm");
+          form.append("file", wav, wav.type === "audio/wav" ? "speech.wav" : (type.includes("mp4") ? "speech.m4a" : "speech.webm"));
           form.append("lang_hint", langHint);
           const response = await fetch("/api/stt", { method: "POST", body: form, signal: controller.signal });
           if (!response.ok) throw new Error("STT unavailable");

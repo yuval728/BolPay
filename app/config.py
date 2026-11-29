@@ -25,6 +25,7 @@ config_logger = structlog.get_logger("bolo_pay.config")
 @dataclass(frozen=True)
 class Settings:
     sarvam_api_key: str
+    sarvam_http_proxy: str | None
     llm_api_key: str
     llm_provider: str
     llm_model: str
@@ -46,6 +47,7 @@ def load_settings(override: Optional[Dict[str, str]] = None) -> Settings:
 
     # Base environment values
     sarvam_key = os.getenv("SARVAM_API_KEY", "").strip()
+    sarvam_http_proxy = os.getenv("SARVAM_HTTP_PROXY", "").strip() or None
     llm_key = os.getenv("LLM_API_KEY", "").strip()
     llm_provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
     llm_model = os.getenv("LLM_MODEL", "").strip()
@@ -56,6 +58,9 @@ def load_settings(override: Optional[Dict[str, str]] = None) -> Settings:
     # Apply overrides if provided (for testing/deployment flexibility)
     if override:
         sarvam_key = override.get("SARVAM_API_KEY", sarvam_key)
+        if "SARVAM_HTTP_PROXY" in override:
+            proxy_override = override["SARVAM_HTTP_PROXY"].strip()
+            sarvam_http_proxy = proxy_override or None
         llm_key = override.get("LLM_API_KEY", llm_key)
         llm_provider = override.get("LLM_PROVIDER", llm_provider).strip().lower()
         llm_model = override.get("LLM_MODEL", llm_model).strip()
@@ -82,6 +87,7 @@ def load_settings(override: Optional[Dict[str, str]] = None) -> Settings:
 
     settings = Settings(
         sarvam_api_key=sarvam_key,
+        sarvam_http_proxy=sarvam_http_proxy,
         llm_api_key=llm_key,
         llm_provider=llm_provider,
         llm_model=llm_model,

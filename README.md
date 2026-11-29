@@ -46,6 +46,7 @@ docker compose up
 | Variable | Effect |
 |---|---|
 | `SARVAM_API_KEY` | Real Hindi / Marathi STT and TTS via Sarvam AI |
+| `SARVAM_HTTP_PROXY` | Optional explicit proxy for Sarvam calls; blank uses a direct connection |
 | `LLM_API_KEY` + `LLM_PROVIDER` | Schema-validated NLU extraction (Gemini or OpenAI-compatible) |
 | `ENABLE_REAL_UPI` | Defaults to false; explicit opt-in to real UPI handoff |
 | `PAYEE_VPAS_JSON` | Exact saved-payee ID → verified VPA mapping; unknown/unconfigured recipients stay simulated |
