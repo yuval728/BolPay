@@ -1,6 +1,6 @@
 # Verification - 29 November 2026
 
-Branch: `build/bol-pay-idea`. Local submission changes still need to be pushed to GitHub.
+Branch: `build/bol-pay-idea`. The submission commit is published to the public GitHub repository's default `main` branch.
 
 ## Passed in this readiness pass
 
@@ -26,7 +26,7 @@ Branch: `build/bol-pay-idea`. Local submission changes still need to be pushed t
 ## Still outstanding
 
 - Docker image build/start: Docker Desktop's engine is stopped on this machine. Compose syntax passes, but a container build could not be verified.
-- GitHub visibility: the repository URL returns 404 to an unauthenticated public API request; it is not confirmed publicly accessible. No GitHub CLI or authenticated GitHub session is available here to change visibility or push.
+- GitHub visibility and default branch: verified public; unauthenticated GitHub API reports `private: false`, and `main` points at the submission commit.
 - Demo video: a truthful under-three-minute recording plan is ready at `docs/video_shot_list.md`; the video still needs to be recorded and uploaded to YouTube.
 - Live hosting is optional and has not been configured.
 - Actual Android microphone behavior, accessibility with older adults, and UPI handoff need device testing. No user-study results are claimed.
