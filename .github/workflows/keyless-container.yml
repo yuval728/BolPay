@@ -1,0 +1,52 @@
+name: Keyless Docker smoke
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keyless-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build and start without secrets
+        run: docker compose --env-file .env.example up --build -d
+
+      - name: Verify application routes and keyless configuration
+        shell: bash
+        run: |
+          ready=0
+          for attempt in {1..30}; do
+            if curl --fail --silent http://localhost:8080/api/config -o /tmp/bolpay-config.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          curl --fail --silent http://localhost:8080/ > /dev/null
+          curl --fail --silent http://localhost:8080/family > /dev/null
+          python - <<'PY'
+          import json
+          with open("/tmp/bolpay-config.json", encoding="utf-8") as f:
+              config = json.load(f)
+          assert config["keys"] == {"sarvam": False, "llm": False}, config
+          assert config["stt"] == "browser", config
+          assert config["tts"] == "browser", config
+          assert config["llm"] == "rules", config
+          PY
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose --env-file .env.example logs
+
+      - name: Stop containers
+        if: always()
+        run: docker compose --env-file .env.example down
